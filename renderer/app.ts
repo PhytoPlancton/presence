@@ -1,0 +1,279 @@
+// Interface : réglages, état, historique. Le moteur audio est dans audio.ts.
+import type { AppEvent, Settings } from '../src/shared';
+import { AudioEngine, isVirtualCable, listDevices } from './audio';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const api = window.presence;
+const engine = new AudioEngine();
+let settings: Settings;
+
+// ---------- État en haut ----------
+
+type Phase = 'connecting' | 'listening' | 'speech' | 'heard' | 'replying' | 'error' | 'nokey';
+const phaseText: Record<Phase, string> = {
+  connecting: 'Connexion…',
+  listening: "À l'écoute",
+  speech: 'Quelqu’un parle',
+  heard: 'Prénom entendu',
+  replying: 'Réponse en cours',
+  error: 'Erreur',
+  nokey: 'Clé OpenAI manquante (.env)',
+};
+let phase: Phase = 'connecting';
+let phaseHold = 0;
+function setPhase(p: Phase, detail?: string, holdMs = 0) {
+  if (Date.now() < phaseHold && (p === 'listening' || p === 'speech')) return;
+  phase = p;
+  phaseHold = holdMs ? Date.now() + holdMs : 0;
+  const el = $('status');
+  el.textContent = detail ? `${phaseText[p]} · ${detail}` : phaseText[p];
+  el.dataset.phase = p;
+}
+
+// ---------- Armer / micro ----------
+
+function renderArm() {
+  const b = $('arm');
+  b.setAttribute('aria-pressed', String(settings.armed));
+  b.classList.toggle('on', settings.armed);
+  b.querySelector('.arm-label')!.textContent = settings.armed ? 'Armé' : 'Désarmé';
+  const ready = settings.names.length > 0 && settings.clips.length > 0;
+  b.querySelector('.arm-sub')!.textContent = settings.armed
+    ? `Je réponds si on appelle ${settings.names[0]}`
+    : ready ? 'Clique pour répondre à ta place' : 'Ajoute ton prénom et une réponse';
+}
+function renderMic() {
+  const b = $('mic');
+  b.classList.toggle('muted', settings.micMuted);
+  b.setAttribute('aria-pressed', String(settings.micMuted));
+  b.querySelector('.mic-label')!.textContent = settings.micMuted ? 'Micro coupé' : 'Micro ouvert';
+}
+
+$('arm').onclick = async () => {
+  if (!settings.armed && (!settings.names.length || !settings.clips.length)) {
+    $('arm').classList.add('shake');
+    setTimeout(() => $('arm').classList.remove('shake'), 400);
+    return;
+  }
+  settings = await api.setSettings({ armed: !settings.armed });
+  renderArm();
+};
+$('mic').onclick = async () => {
+  settings = await api.setSettings({ micMuted: !settings.micMuted });
+  engine.setMicMuted(settings.micMuted);
+  renderMic();
+};
+
+// ---------- Prénoms ----------
+
+function renderNames() {
+  const box = $('names');
+  box.replaceChildren(...settings.names.map((n) => {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = n;
+    const x = document.createElement('button');
+    x.textContent = '×';
+    x.title = 'Retirer';
+    x.onclick = async () => { settings = await api.setSettings({ names: settings.names.filter((m) => m !== n) }); renderNames(); renderArm(); };
+    chip.append(x);
+    return chip;
+  }));
+}
+$<HTMLInputElement>('name-input').onkeydown = async (e) => {
+  if (e.key !== 'Enter') return;
+  const input = e.target as HTMLInputElement;
+  const added = input.value.split(',').map((s) => s.trim()).filter((s) => s && !settings.names.includes(s));
+  input.value = '';
+  if (!added.length) return;
+  settings = await api.setSettings({ names: [...settings.names, ...added] });
+  renderNames();
+  renderArm();
+};
+
+// ---------- Clips ----------
+
+function renderClips() {
+  const ul = $('clips');
+  ul.replaceChildren(...settings.clips.map((c) => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'clip-name';
+    name.textContent = c.name;
+    const listen = button('Écouter', 'ghost', () => engine.play(c.id, { toVisio: false, toMonitor: true }));
+    const test = button('Tester en visio', 'ghost', () => engine.play(c.id, { toVisio: true, toMonitor: settings.monitor }));
+    const del = button('×', 'icon', async () => { engine.forget(c.id); settings = await api.removeClip(c.id); renderClips(); renderArm(); });
+    del.title = 'Supprimer';
+    li.append(name, listen, test, del);
+    return li;
+  }));
+}
+function button(label: string, cls: string, onclick: () => unknown) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.className = cls;
+  b.onclick = () => { onclick(); };
+  return b;
+}
+async function addFiles(files: FileList | null) {
+  if (!files?.length) return;
+  settings = await api.addClips([...files]);
+  renderClips();
+  renderArm();
+}
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer?.files ?? null); };
+$<HTMLInputElement>('file-input').onchange = (e) => {
+  const input = e.target as HTMLInputElement;
+  addFiles(input.files).then(() => { input.value = ''; });
+};
+// empêche Electron d'ouvrir un fichier lâché à côté de la zone
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+// ---------- Périphériques ----------
+
+async function renderDevices() {
+  const { inputs, outputs } = await listDevices();
+  const micSel = $<HTMLSelectElement>('mic-select');
+  const outSel = $<HTMLSelectElement>('out-select');
+  const realInputs = inputs.filter((d) => !isVirtualCable(d.label));
+  micSel.replaceChildren(...realInputs.map((d) => new Option(d.label || 'Micro', d.deviceId)));
+  outSel.replaceChildren(...outputs.map((d) => new Option(d.label || 'Sortie', d.deviceId)));
+
+  // choix par défaut : le micro virtuel détecté, et le premier vrai micro
+  const cable = outputs.find((d) => isVirtualCable(d.label));
+  $('cable-warning').hidden = !!cable;
+  if (!outputs.some((d) => d.deviceId === settings.outputDeviceId) && cable) settings = await api.setSettings({ outputDeviceId: cable.deviceId });
+  if (!realInputs.some((d) => d.deviceId === settings.micDeviceId) && realInputs[0]) settings = await api.setSettings({ micDeviceId: realInputs[0].deviceId });
+  micSel.value = settings.micDeviceId;
+  outSel.value = settings.outputDeviceId;
+}
+async function restartOutput() {
+  try {
+    await engine.startOutput(settings.outputDeviceId, settings.micDeviceId);
+    engine.setMicMuted(settings.micMuted);
+  } catch (err) {
+    api.log(`Sortie audio: ${(err as Error).message}`);
+    setPhase('error', 'sortie audio');
+  }
+}
+$<HTMLSelectElement>('mic-select').onchange = async (e) => { settings = await api.setSettings({ micDeviceId: (e.target as HTMLSelectElement).value }); restartOutput(); };
+$<HTMLSelectElement>('out-select').onchange = async (e) => { settings = await api.setSettings({ outputDeviceId: (e.target as HTMLSelectElement).value }); restartOutput(); };
+$<HTMLInputElement>('monitor').onchange = async (e) => { settings = await api.setSettings({ monitor: (e.target as HTMLInputElement).checked }); engine.monitor = settings.monitor; };
+for (const [id, key] of [['delay-min', 'delayMinMs'], ['delay-max', 'delayMaxMs']] as const) {
+  $<HTMLInputElement>(id).onchange = async (e) => { settings = await api.setSettings({ [key]: Math.max(0, Number((e.target as HTMLInputElement).value) || 0) }); };
+}
+
+// ---------- Historique ----------
+
+const historyItems = new Map<number, HTMLLIElement>();
+function addHistory(id: number, text: string, matched: string | null) {
+  const ul = $('history');
+  ul.querySelector('.empty')?.remove();
+  const li = document.createElement('li');
+  if (matched) li.classList.add('matched');
+  const time = document.createElement('time');
+  time.textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const p = document.createElement('p');
+  p.textContent = text;
+  li.append(time, p);
+  if (matched) {
+    const badge = document.createElement('span');
+    badge.className = 'badge pending';
+    badge.textContent = 'Analyse…';
+    li.append(badge);
+  }
+  ul.prepend(li);
+  historyItems.set(id, li);
+  while (ul.children.length > 60) ul.lastElementChild?.remove();
+}
+const actionText = {
+  played: ['Répondu', 'ok'],
+  disarmed: ['Appel — désarmé', 'warn'],
+  cooldown: ['Appel — déjà répondu', 'warn'],
+  noclip: ['Appel — aucun clip', 'warn'],
+  ignored: ['Ignoré', 'muted'],
+} as const;
+function setVerdict(id: number, call: boolean, reason: string, action: keyof typeof actionText) {
+  const badge = historyItems.get(id)?.querySelector('.badge');
+  if (!badge) return;
+  const [label, cls] = call ? actionText[action] : ['Pas un appel', 'muted'];
+  badge.className = `badge ${cls}`;
+  badge.textContent = label;
+  (badge as HTMLElement).title = reason;
+}
+$('clear-history').onclick = () => {
+  $('history').innerHTML = '<li class="empty">Rien entendu pour l’instant.</li>';
+  historyItems.clear();
+};
+
+// ---------- Événements du process principal ----------
+
+api.onEvent(async (e: AppEvent) => {
+  switch (e.kind) {
+    case 'status':
+      setPhase(e.status, e.detail);
+      break;
+    case 'level':
+      engine.level = Math.max(engine.level, e.level);
+      break;
+    case 'capture':
+      break;
+    case 'partial':
+      $('live').textContent = e.text ? `« ${e.text} »` : '';
+      break;
+    case 'heard':
+      addHistory(e.id, e.text, e.matched);
+      if (e.matched) setPhase('heard', e.matched, 4000);
+      break;
+    case 'verdict':
+      setVerdict(e.id, e.call, e.reason, e.action);
+      if (!e.call && phase === 'heard') setPhase('listening');
+      break;
+    case 'trigger':
+      setPhase('replying', undefined, 10_000);
+      await new Promise((r) => setTimeout(r, e.delayMs));
+      api.log(`Lecture du clip (${e.latencyMs} ms après la phrase)`);
+      await engine.play(e.clipId, { toVisio: true, toMonitor: settings.monitor });
+      phaseHold = 0;
+      setPhase('listening');
+      break;
+  }
+});
+
+// vumètre
+setInterval(() => {
+  $('meter-bar').style.width = `${Math.min(100, Math.round(engine.level * 140))}%`;
+  engine.level *= 0.85;
+}, 100);
+
+// ---------- Démarrage ----------
+
+(async () => {
+  if (/Mac/.test(navigator.platform)) document.body.classList.add('mac');
+  settings = await api.getSettings();
+  engine.monitor = settings.monitor;
+  $<HTMLInputElement>('monitor').checked = settings.monitor;
+  $<HTMLInputElement>('delay-min').value = String(settings.delayMinMs);
+  $<HTMLInputElement>('delay-max').value = String(settings.delayMaxMs);
+  renderArm();
+  renderMic();
+  renderNames();
+  renderClips();
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop()));
+  } catch { /* l'autorisation micro sera redemandée */ }
+  await renderDevices();
+  await restartOutput();
+  // Sur Mac, le son système est capté par le binaire natif côté process principal.
+  if (document.body.classList.contains('mac')) return;
+  try {
+    await engine.startCapture();
+  } catch (err) {
+    api.log(`Capture: ${(err as Error).message}`);
+    setPhase('error', 'capture du son impossible');
+  }
+})();

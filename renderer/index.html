@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; media-src 'self' blob:" />
+  <title>Présence</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><span class="dot"></span>Présence</div>
+    <div id="status" class="pill">Démarrage…</div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <button id="arm" class="arm" aria-pressed="false">
+        <span class="arm-ring"></span>
+        <span class="arm-label">Désarmé</span>
+        <span class="arm-sub">Clique pour répondre à ta place</span>
+      </button>
+      <div class="hero-side">
+        <button id="mic" class="mic muted" aria-pressed="true">
+          <span class="mic-icon"></span><span class="mic-label">Micro coupé</span>
+        </button>
+        <div class="meter" title="Son de la visio"><div id="meter-bar"></div></div>
+        <div class="meter-label">Son de la visio</div>
+      </div>
+    </section>
+
+    <div id="live" class="live" aria-live="polite"></div>
+
+    <section class="card">
+      <h2>Ton prénom</h2>
+      <p class="hint">Ajoute aussi les surnoms et le nom de famille si on t'appelle comme ça.</p>
+      <div id="names" class="chips"></div>
+      <input id="name-input" type="text" placeholder="Ex. Nicolas, puis Entrée" autocomplete="off" />
+    </section>
+
+    <section class="card">
+      <h2>Tes réponses</h2>
+      <p class="hint">Glisse un ou plusieurs MP3 (« Présent », « Oui, je suis là »). Un clip différent est tiré à chaque fois.</p>
+      <label id="drop" class="drop">
+        <input id="file-input" type="file" accept=".mp3,.m4a,.wav,.ogg,.aac,audio/*" multiple hidden />
+        <strong>Dépose tes fichiers audio ici</strong>
+        <span>ou clique pour les choisir</span>
+      </label>
+      <ul id="clips" class="clips"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Audio</h2>
+      <label class="field">
+        <span>Ton vrai micro</span>
+        <select id="mic-select"></select>
+      </label>
+      <label class="field">
+        <span>Micro virtuel (à choisir comme micro dans Teams)</span>
+        <select id="out-select"></select>
+      </label>
+      <p id="cable-warning" class="warning" hidden>
+        Aucun micro virtuel détecté. Installe <b>BlackHole 2ch</b> (Mac) ou <b>VB-Cable</b> (Windows), puis relance l'app.
+      </p>
+      <label class="toggle"><input id="monitor" type="checkbox" /> M'entendre répondre dans mon casque</label>
+      <div class="row">
+        <label class="field small"><span>Délai ajouté min (ms)</span><input id="delay-min" type="number" min="0" step="100" /></label>
+        <label class="field small"><span>max (ms)</span><input id="delay-max" type="number" min="0" step="100" /></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Historique</h2><button id="clear-history" class="link">Effacer</button></div>
+      <ul id="history" class="history"><li class="empty">Rien entendu pour l'instant.</li></ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

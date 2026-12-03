@@ -1,0 +1,24 @@
+{
+  "name": "presence",
+  "productName": "Présence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "POC : répond à ta place quand on dit ton prénom en visio.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test dist-test/detector.test.js",
+    "start": "node build.mjs && electron ."
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "electron": "^45.6.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2"
+  }
+}
