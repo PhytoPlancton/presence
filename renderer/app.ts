@@ -1,5 +1,5 @@
 // Interface : réglages, état, historique. Le moteur audio est dans audio.ts.
-import type { AppEvent, Settings } from '../src/shared';
+import type { AppEvent, ClipKind, Settings, VerdictAction } from '../src/shared';
 import { AudioEngine, isVirtualCable, listDevices } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,12 +32,13 @@ function setPhase(p: Phase, detail?: string, holdMs = 0) {
 
 // ---------- Armer / micro ----------
 
+const hasPresenceClip = () => settings.clips.some((c) => (c.kind ?? 'presence') === 'presence');
 function renderArm() {
   const b = $('arm');
   b.setAttribute('aria-pressed', String(settings.armed));
   b.classList.toggle('on', settings.armed);
   b.querySelector('.arm-label')!.textContent = settings.armed ? 'Armé' : 'Désarmé';
-  const ready = settings.names.length > 0 && settings.clips.length > 0;
+  const ready = settings.names.length > 0 && hasPresenceClip();
   b.querySelector('.arm-sub')!.textContent = settings.armed
     ? `Je réponds si on appelle ${settings.names[0]}`
     : ready ? 'Clique pour répondre à ta place' : 'Ajoute ton prénom et une réponse';
@@ -50,7 +51,7 @@ function renderMic() {
 }
 
 $('arm').onclick = async () => {
-  if (!settings.armed && (!settings.names.length || !settings.clips.length)) {
+  if (!settings.armed && (!settings.names.length || !hasPresenceClip())) {
     $('arm').classList.add('shake');
     setTimeout(() => $('arm').classList.remove('shake'), 400);
     return;
@@ -94,8 +95,11 @@ $<HTMLInputElement>('name-input').onkeydown = async (e) => {
 // ---------- Clips ----------
 
 function renderClips() {
-  const ul = $('clips');
-  ul.replaceChildren(...settings.clips.map((c) => {
+  for (const kind of ['presence', 'question'] as const) renderClipList(kind);
+}
+function renderClipList(kind: ClipKind) {
+  const ul = $(`clips-${kind}`);
+  ul.replaceChildren(...settings.clips.filter((c) => (c.kind ?? 'presence') === kind).map((c) => {
     const li = document.createElement('li');
     const name = document.createElement('span');
     name.className = 'clip-name';
@@ -115,20 +119,20 @@ function button(label: string, cls: string, onclick: () => unknown) {
   b.onclick = () => { onclick(); };
   return b;
 }
-async function addFiles(files: FileList | null) {
+async function addFiles(files: FileList | null, kind: ClipKind) {
   if (!files?.length) return;
-  settings = await api.addClips([...files]);
+  settings = await api.addClips([...files], kind);
   renderClips();
   renderArm();
 }
-const drop = $('drop');
-drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-drop.ondragleave = () => drop.classList.remove('over');
-drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer?.files ?? null); };
-$<HTMLInputElement>('file-input').onchange = (e) => {
-  const input = e.target as HTMLInputElement;
-  addFiles(input.files).then(() => { input.value = ''; });
-};
+document.querySelectorAll<HTMLLabelElement>('.drop').forEach((drop) => {
+  const kind = drop.dataset.kind as ClipKind;
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer?.files ?? null, kind); };
+  const input = drop.querySelector('input')!;
+  input.onchange = () => { addFiles(input.files, kind).then(() => { input.value = ''; }); };
+});
 // empêche Electron d'ouvrir un fichier lâché à côté de la zone
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
@@ -190,17 +194,23 @@ function addHistory(id: number, text: string, matched: string | null) {
   historyItems.set(id, li);
   while (ul.children.length > 60) ul.lastElementChild?.remove();
 }
-const actionText = {
-  played: ['Répondu', 'ok'],
-  disarmed: ['Appel — désarmé', 'warn'],
-  cooldown: ['Appel — déjà répondu', 'warn'],
-  noclip: ['Appel — aucun clip', 'warn'],
-  ignored: ['Ignoré', 'muted'],
-} as const;
-function setVerdict(id: number, call: boolean, reason: string, action: keyof typeof actionText) {
+const actionText: Record<VerdictAction, [string, string]> = {
+  played: ['répondu', 'ok'],
+  disarmed: ['désarmé', 'warn'],
+  cooldown: ['déjà répondu', 'warn'],
+  noclip: ['aucun clip', 'warn'],
+  ignored: ['ignoré', 'muted'],
+};
+function setVerdict(id: number, intent: 'call' | 'question' | 'none', reason: string, action: VerdictAction) {
   const badge = historyItems.get(id)?.querySelector('.badge');
   if (!badge) return;
-  const [label, cls] = call ? actionText[action] : ['Pas un appel', 'muted'];
+  let label: string, cls: string;
+  if (intent === 'none') { label = 'Ne t’est pas adressé'; cls = 'muted'; }
+  else {
+    const [a, c] = actionText[action];
+    label = `${intent === 'call' ? 'Appel' : 'Question'} — ${a}`;
+    cls = action === 'played' && intent === 'question' ? 'info' : c;
+  }
   badge.className = `badge ${cls}`;
   badge.textContent = label;
   (badge as HTMLElement).title = reason;
@@ -230,8 +240,8 @@ api.onEvent(async (e: AppEvent) => {
       if (e.matched) setPhase('heard', e.matched, 4000);
       break;
     case 'verdict':
-      setVerdict(e.id, e.call, e.reason, e.action);
-      if (!e.call && phase === 'heard') setPhase('listening');
+      setVerdict(e.id, e.intent, e.reason, e.action);
+      if (e.action !== 'played' && phase === 'heard') setPhase('listening');
       break;
     case 'trigger':
       setPhase('replying', undefined, 10_000);

@@ -1,12 +1,14 @@
-// Vérifie avec un LLM qu'on APPELLE la personne (et pas qu'on parle d'elle).
+// Classe ce qu'on dit à la personne : appel de présence, vraie question, ou rien qui la concerne.
+
+export type Intent = 'call' | 'question' | 'none';
 
 export interface Verdict {
-  call: boolean;
+  intent: Intent;
   reason: string;
   ms: number;
 }
 
-export async function isCall(opts: {
+export async function classify(opts: {
   apiKey: string;
   model: string;
   name: string;
@@ -14,16 +16,20 @@ export async function isCall(opts: {
   context: string[];
 }): Promise<Verdict> {
   const t0 = Date.now();
-  const system = `Tu surveilles une réunion en visio pour ${opts.name}.
+  const n = opts.name;
+  const system = `Tu surveilles une réunion en visio pour ${n}.
 On te donne la dernière phrase transcrite (il peut y avoir des fautes) et un peu de contexte.
-Réponds "call": true UNIQUEMENT si quelqu'un s'adresse directement à ${opts.name} pour vérifier sa présence
-et attend une réponse courte du type « oui » / « présent » / « je suis là ». Exemples : appel nominatif
-(« ${opts.name} ? »), « ${opts.name}, tu es là ? », « ${opts.name}, tu nous entends ? », « ${opts.name} est là ? ».
-Réponds "call": false si :
-- on parle de ${opts.name} à la troisième personne (« comme disait ${opts.name} », « ${opts.name} a envoyé le doc ») ;
-- on pose à ${opts.name} une vraie question de fond (avis, explication, chiffre) : un simple « oui » serait faux ;
-- c'est une autre personne qui porte un nom proche, ou c'est ambigu.
-En cas de doute, false. Réponds en JSON : {"call": boolean, "reason": "<5 mots max>"}`;
+Classe la phrase dans UNE catégorie :
+- "call" : quelqu'un s'adresse directement à ${n} pour vérifier sa présence et attend une réponse courte
+  du type « oui » / « présent » / « je suis là ». Ex. : « ${n} ? », « ${n}, tu es là ? », « ${n}, tu nous entends ? »,
+  « ${n} est là ? », un appel nominatif.
+- "question" : quelqu'un s'adresse directement à ${n} et attend une vraie réponse de fond (avis, explication,
+  chiffre, choix, demande d'intervenir). Ex. : « ${n}, t'en penses quoi ? », « ${n}, tu peux nous expliquer… ? »,
+  « ${n}, à toi », « ${n}, tu nous fais le point ? ».
+- "none" : on parle de ${n} à la troisième personne (« comme disait ${n} », « ${n} a envoyé le doc »),
+  c'est une autre personne au nom proche, ou ce n'est pas adressé à ${n}.
+En cas de doute entre "call" et "question", choisis "question". En cas de doute sur le fait qu'on s'adresse à ${n}, choisis "none".
+Réponds en JSON : {"intent": "call" | "question" | "none", "reason": "<5 mots max>"}`;
   const user = (opts.context.length ? `Contexte :\n${opts.context.map((c) => `- ${c}`).join('\n')}\n\n` : '')
     + `Dernière phrase : « ${opts.sentence} »`;
 
@@ -41,5 +47,6 @@ En cas de doute, false. Réponds en JSON : {"call": boolean, "reason": "<5 mots 
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const j: any = await res.json();
   const parsed = JSON.parse(j.choices?.[0]?.message?.content ?? '{}');
-  return { call: parsed.call === true, reason: String(parsed.reason ?? ''), ms: Date.now() - t0 };
+  const intent: Intent = parsed.intent === 'call' || parsed.intent === 'question' ? parsed.intent : 'none';
+  return { intent, reason: String(parsed.reason ?? ''), ms: Date.now() - t0 };
 }

@@ -1,10 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { AppEvent, PresenceApi, Settings } from './shared';
+import type { AppEvent, ClipKind, PresenceApi, Settings } from './shared';
 
 const api: PresenceApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch: Partial<Settings>) => ipcRenderer.invoke('settings:set', patch),
-  addClips: (files: File[]) => ipcRenderer.invoke('clips:add', files.map((f) => webUtils.getPathForFile(f))),
+  addClips: (files: File[], kind: ClipKind) => ipcRenderer.invoke('clips:add', files.map((f) => webUtils.getPathForFile(f)), kind),
   removeClip: (id: string) => ipcRenderer.invoke('clips:remove', id),
   readClip: (id: string) => ipcRenderer.invoke('clips:read', id),
   sendPcm: (pcm: ArrayBuffer) => ipcRenderer.send('audio:pcm', pcm),

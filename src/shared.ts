@@ -1,10 +1,17 @@
 // Types partagés entre le process principal et l'interface.
 
+/** presence : répond à un appel (« Présent ») ; question : répond à une vraie question (« Je capte mal… ») */
+export type ClipKind = 'presence' | 'question';
+
 export interface Clip {
   id: string;
   name: string;
   file: string;
+  /** absent sur les anciens réglages = presence */
+  kind?: ClipKind;
 }
+
+export type VerdictAction = 'played' | 'disarmed' | 'cooldown' | 'noclip' | 'ignored';
 
 export interface Settings {
   names: string[];
@@ -40,13 +47,13 @@ export type AppEvent =
   | { kind: 'level'; level: number }
   | { kind: 'capture'; native: boolean }
   | { kind: 'heard'; id: number; text: string; at: number; matched: string | null }
-  | { kind: 'verdict'; id: number; call: boolean; reason: string; ms: number; action: 'played' | 'disarmed' | 'cooldown' | 'noclip' | 'ignored' }
+  | { kind: 'verdict'; id: number; intent: 'call' | 'question' | 'none'; reason: string; ms: number; action: VerdictAction }
   | { kind: 'trigger'; id: number; clipId: string; delayMs: number; latencyMs: number };
 
 export interface PresenceApi {
   getSettings(): Promise<Settings>;
   setSettings(patch: Partial<Settings>): Promise<Settings>;
-  addClips(files: File[]): Promise<Settings>;
+  addClips(files: File[], kind: ClipKind): Promise<Settings>;
   removeClip(id: string): Promise<Settings>;
   readClip(id: string): Promise<ArrayBuffer>;
   sendPcm(pcm: ArrayBuffer): void;

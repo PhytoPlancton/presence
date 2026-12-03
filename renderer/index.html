@@ -39,13 +39,25 @@
 
     <section class="card">
       <h2>Tes réponses</h2>
-      <p class="hint">Glisse un ou plusieurs MP3 (« Présent », « Oui, je suis là »). Un clip différent est tiré à chaque fois.</p>
-      <label id="drop" class="drop">
-        <input id="file-input" type="file" accept=".mp3,.m4a,.wav,.ogg,.aac,audio/*" multiple hidden />
-        <strong>Dépose tes fichiers audio ici</strong>
+      <p class="hint">Un clip différent est tiré au hasard à chaque fois.</p>
+
+      <h3>Quand on t'appelle</h3>
+      <p class="hint">« Présent », « Oui, je suis là »…</p>
+      <label class="drop" data-kind="presence">
+        <input type="file" accept=".mp3,.m4a,.wav,.ogg,.aac,audio/*" multiple hidden />
+        <strong>Dépose tes réponses d'appel ici</strong>
         <span>ou clique pour les choisir</span>
       </label>
-      <ul id="clips" class="clips"></ul>
+      <ul id="clips-presence" class="clips"></ul>
+
+      <h3>Quand on te pose une question</h3>
+      <p class="hint">Un faux souci de connexion : « Allô ? Je vous capte mal… ». Sans clip ici, l'app ne répond pas aux questions.</p>
+      <label class="drop" data-kind="question">
+        <input type="file" accept=".mp3,.m4a,.wav,.ogg,.aac,audio/*" multiple hidden />
+        <strong>Dépose tes réponses aux questions ici</strong>
+        <span>ou clique pour les choisir</span>
+      </label>
+      <ul id="clips-question" class="clips"></ul>
     </section>
 
     <section class="card">

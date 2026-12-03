@@ -14,6 +14,10 @@ ton vrai micro ──► [muet / ouvert] ──┐                              
                         MP3 ─────────┘
 ```
 
+- Deux types de réponses, chacun avec ses MP3 :
+  - **appel** (« Nicolas ? », « Nicolas, tu es là ? ») → un clip « présence » (« Présent ! ») ;
+  - **question** (« Nicolas, t'en penses quoi ? ») → un clip « question » (« Allô ? Je vous capte mal… »). Sans clip de ce type, l'app ne répond pas aux questions.
+  - Si on parle juste de toi (« comme disait Nicolas… »), rien n'est joué.
 - Dans Teams, choisis le **micro virtuel** comme micro et reste démuté : c'est Présence qui coupe ou ouvre ton vrai micro.
 - Au démarrage, l'app est toujours **désarmée** et ton micro **coupé**. Si l'app se ferme, le micro virtuel ne transmet que du silence.
 
@@ -39,7 +43,7 @@ Sur Windows, le micro virtuel est **VB-Cable** (https://vb-audio.com/Cable), et 
 - `src/main.ts` : fenêtre, réglages, chaîne transcription → détection → déclenchement
 - `src/transcriber.ts` : WebSocket OpenAI Realtime (transcription seule)
 - `src/detector.ts` : recherche du prénom (tolère une faute de transcription)
-- `src/classifier.ts` : le LLM confirme qu'il s'agit d'un appel
+- `src/classifier.ts` : le LLM classe la phrase : appel, question ou rien
 - `src/systemAudio.ts` + `native/mac/audiotap.swift` : capture du son système sur Mac (Core Audio process tap, compilé par `npm run build`)
 - `renderer/audio.ts` : mixage du micro virtuel (+ capture du son système sur Windows)
 - Anti-écho : tout ce qui est entendu pendant une réponse, et 1,5 s après, est ignoré

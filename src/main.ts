@@ -3,9 +3,9 @@ import { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreference
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isCall } from './classifier';
+import { classify, type Verdict } from './classifier';
 import { findName, normalize, pickDifferent } from './detector';
-import { defaultSettings, type AppEvent, type Settings } from './shared';
+import { defaultSettings, type AppEvent, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
 
@@ -112,22 +112,24 @@ transcriber.onFinal = async (text, speechEndAt) => {
   emit({ kind: 'heard', id, text, at: Date.now(), matched });
   if (!matched) return;
 
-  let verdict;
+  let verdict: Verdict;
   try {
     // Raccourci : la phrase n'est QUE le prénom (« Nicolas ? ») → appel certain, pas besoin du LLM.
     verdict = normalize(text) === normalize(matched)
-      ? { call: true, reason: 'prénom seul', ms: 0 }
-      : await isCall({ apiKey, model: llmModel, name: matched, sentence: text, context });
+      ? { intent: 'call', reason: 'prénom seul', ms: 0 }
+      : await classify({ apiKey, model: llmModel, name: matched, sentence: text, context });
   } catch (err) {
     log(`Classifieur en erreur: ${(err as Error).message}`);
-    emit({ kind: 'verdict', id, call: false, reason: 'erreur LLM', ms: 0, action: 'ignored' });
+    emit({ kind: 'verdict', id, intent: 'none', reason: 'erreur LLM', ms: 0, action: 'ignored' });
     return;
   }
-  log(`Verdict « ${text} » → ${verdict.call ? 'APPEL' : 'non'} (${verdict.reason}, ${verdict.ms} ms)`);
+  log(`Verdict « ${text} » → ${verdict.intent.toUpperCase()} (${verdict.reason}, ${verdict.ms} ms)`);
 
-  let action: 'played' | 'disarmed' | 'cooldown' | 'noclip' | 'ignored' = 'ignored';
-  if (verdict.call) {
-    const clip = pickDifferent(settings.clips.map((c) => c.id), lastClipId);
+  let action: VerdictAction = 'ignored';
+  if (verdict.intent !== 'none') {
+    // appel → clips « présence » ; question → clips « question » (jamais l'un pour l'autre)
+    const kind: ClipKind = verdict.intent === 'call' ? 'presence' : 'question';
+    const clip = pickDifferent(settings.clips.filter((c) => (c.kind ?? 'presence') === kind).map((c) => c.id), lastClipId);
     if (!settings.armed) action = 'disarmed';
     else if (Date.now() - lastTriggerAt < settings.cooldownSec * 1000) action = 'cooldown';
     else if (!clip) action = 'noclip';
@@ -143,7 +145,7 @@ transcriber.onFinal = async (text, speechEndAt) => {
       emit({ kind: 'trigger', id, clipId: clip, delayMs, latencyMs });
     }
   }
-  emit({ kind: 'verdict', id, call: verdict.call, reason: verdict.reason, ms: verdict.ms, action });
+  emit({ kind: 'verdict', id, intent: verdict.intent, reason: verdict.reason, ms: verdict.ms, action });
 };
 
 // ---------- IPC ----------
@@ -157,15 +159,15 @@ ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
   if ('armed' in patch) log(patch.armed ? 'ARMÉ' : 'Désarmé');
   return settings;
 });
-ipcMain.handle('clips:add', (_e, paths: string[]) => {
+ipcMain.handle('clips:add', (_e, paths: string[], kind: ClipKind) => {
   for (const p of paths) {
     const ext = extname(p).toLowerCase();
     if (!['.mp3', '.m4a', '.wav', '.ogg', '.aac'].includes(ext)) continue;
     const id = randomUUID();
     const file = `${id}${ext}`;
     copyFileSync(p, join(clipsDir, file));
-    settings.clips.push({ id, name: basename(p, ext), file });
-    log(`Clip ajouté : ${basename(p)}`);
+    settings.clips.push({ id, name: basename(p, ext), file, kind });
+    log(`Clip ajouté (${kind}) : ${basename(p)}`);
   }
   saveSettings();
   return settings;
