@@ -1,7 +1,7 @@
 // Process principal : fenêtre, réglages, transcription, détection de l'appel.
 import { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { classify, type Verdict } from './classifier';
 import { findName, normalize, pickDifferent } from './detector';
@@ -9,20 +9,29 @@ import { defaultSettings, type AppEvent, type ClipKind, type Settings, type Verd
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
 
-// Son système en « loopback » sur macOS (ScreenCaptureKit). Sans effet sur Windows, où c'est natif.
-app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
-
 // ---------- Config (.env) & log ----------
 
+/**
+ * Cherche le .env : à côté du .exe portable (Windows), à côté de l'exécutable,
+ * dans le dossier de données de l'app, puis dans le projet (dev).
+ */
 function loadEnv(): Record<string, string> {
   const out: Record<string, string> = { ...process.env } as Record<string, string>;
-  for (const dir of [app.getAppPath(), process.cwd()]) {
+  const dirs = [
+    process.env.PORTABLE_EXECUTABLE_DIR,
+    dirname(process.execPath),
+    app.getPath('userData'),
+    app.getAppPath(),
+    process.cwd(),
+  ].filter((d): d is string => !!d);
+  for (const dir of dirs) {
     const p = join(dir, '.env');
     if (!existsSync(p)) continue;
     for (const line of readFileSync(p, 'utf8').split('\n')) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
       if (m) out[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
     }
+    out.__ENV_FILE = p;
     break;
   }
   return out;
@@ -202,7 +211,8 @@ ipcMain.on('log', (_e, s: string) => log(`[ui] ${s}`));
 // ---------- Démarrage ----------
 
 app.whenReady().then(async () => {
-  log(`=== Présence démarré (STT ${sttModel}, LLM ${llmModel}, données ${dataDir}) ===`);
+  log(`=== Présence démarré sur ${process.platform} (STT ${sttModel}, LLM ${llmModel}, données ${dataDir}) ===`);
+  log(env.__ENV_FILE ? `Config : ${env.__ENV_FILE}` : 'Config : aucun fichier .env trouvé');
   if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone');
 
   const allowed = ['media', 'display-capture', 'speaker-selection'];

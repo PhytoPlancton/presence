@@ -29,7 +29,7 @@ ton vrai micro ──► [muet / ouvert] ──┐                              
 4. Réglages Système → Confidentialité et sécurité → **Enregistrement de l'écran et audio système** → ajoute et active **Electron** (`node_modules/electron/dist/Electron.app`), puis relance.
 5. Dans Teams : Paramètres → Périphériques → Micro = **BlackHole 2ch**.
 
-Sur Windows, le micro virtuel est **VB-Cable** (https://vb-audio.com/Cable), et la capture du son système ne demande aucune autorisation.
+Sur Windows : voir [WINDOWS.md](WINDOWS.md) (`.exe` portable, VB-Cable).
 
 ## Développement
 

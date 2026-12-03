@@ -9,7 +9,22 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node build.mjs --test && node --test dist-test/detector.test.js",
-    "start": "node build.mjs && electron ."
+    "start": "node build.mjs && electron .",
+    "dist:win": "node build.mjs && electron-builder --win portable --x64",
+    "dist:mac": "node build.mjs && electron-builder --mac dir"
+  },
+  "build": {
+    "appId": "ai.presence.app",
+    "productName": "Presence",
+    "artifactName": "Presence-${version}-${arch}.${ext}",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "package.json"],
+    "win": { "target": "portable" },
+    "portable": { "artifactName": "Presence-${version}-portable.exe" },
+    "mac": {
+      "extraResources": [{ "from": "native/mac/audiotap", "to": "native/mac/audiotap" }],
+      "extendInfo": { "NSAudioCaptureUsageDescription": "Présence écoute le son de la visio pour repérer quand on t'appelle." }
+    }
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -18,6 +33,7 @@
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.13",
     "electron": "^45.6.1",
+    "electron-builder": "^25.1.8",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2"
   }
