@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findName, normalize, pickDifferent } from './detector';
+import { findName, normalize, isNameList, pickDifferent } from './detector';
 
 const names = ['Nicolas', 'Nico'];
 
@@ -25,6 +25,13 @@ test("n'accroche pas un mot qui contient le prénom", () => {
 
 test('variante en plusieurs mots', () => {
   assert.equal(findName('Monsieur Nicolas Martin ?', ['Nicolas Martin']), 'Nicolas Martin');
+});
+
+test('isNameList repère une énumération de prénoms (hallucination)', () => {
+  assert.equal(isNameList('Nicolas, Nico.', names), true);
+  assert.equal(isNameList('Nico, Nicolas, Nico', names), true);
+  assert.equal(isNameList('Nicolas ?', names), false);
+  assert.equal(isNameList('Nicolas, Nico, tu es là ?', names), false);
 });
 
 test('pickDifferent évite le précédent', () => {

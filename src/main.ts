@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, unli
 import { basename, dirname, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { classify, type Verdict } from './classifier';
-import { findName, normalize, pickDifferent } from './detector';
+import { findName, normalize, isNameList, pickDifferent } from './detector';
 import { defaultSettings, type AppEvent, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
@@ -87,7 +87,7 @@ function createWindow() {
 
 // ---------- Transcription + détection ----------
 
-const transcriber = new Transcriber({ apiKey, model: sttModel, silenceMs, hints: () => settings.names, log });
+const transcriber = new Transcriber({ apiKey, model: sttModel, silenceMs, log });
 const recent: string[] = [];
 let heardSerial = 0;
 let lastTriggerAt = 0;
@@ -120,6 +120,11 @@ transcriber.onFinal = async (text, speechEndAt) => {
   const matched = findName(text, settings.names);
   emit({ kind: 'heard', id, text, at: Date.now(), matched });
   if (!matched) return;
+  if (isNameList(text, settings.names)) {
+    log(`(hallucination ignorée) ${text}`);
+    emit({ kind: 'verdict', id, intent: 'none', reason: 'énumération de prénoms', ms: 0, action: 'ignored' });
+    return;
+  }
 
   let verdict: Verdict;
   try {
@@ -161,10 +166,8 @@ transcriber.onFinal = async (text, speechEndAt) => {
 
 ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
-  const namesChanged = patch.names && JSON.stringify(patch.names) !== JSON.stringify(settings.names);
   settings = { ...settings, ...patch };
   saveSettings();
-  if (namesChanged) transcriber.configure();
   if ('armed' in patch) log(patch.armed ? 'ARMÉ' : 'Désarmé');
   return settings;
 });

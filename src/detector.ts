@@ -43,6 +43,21 @@ export function findName(text: string, variants: string[]): string | null {
   return null;
 }
 
+/**
+ * Vrai si la phrase n'est qu'une énumération de plusieurs variantes du prénom (« Nicolas, Nico. »).
+ * Personne n'appelle quelqu'un ainsi : c'est typiquement une hallucination de la transcription.
+ */
+export function isNameList(text: string, variants: string[]): boolean {
+  const vs = variants.map(normalize).filter(Boolean);
+  let rest = ` ${normalize(text)} `;
+  let found = 0;
+  // retire les variantes les plus longues d'abord (« nicolas martin » avant « nicolas »)
+  for (const v of [...vs].sort((a, b) => b.length - a.length)) {
+    while (rest.includes(` ${v} `)) { rest = rest.replace(` ${v} `, ' '); found++; }
+  }
+  return found >= 2 && rest.trim() === '';
+}
+
 /** Choisit un élément au hasard en évitant si possible le précédent. */
 export function pickDifferent<T>(items: T[], last: T | undefined, rand = Math.random): T | undefined {
   if (items.length === 0) return undefined;

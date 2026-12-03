@@ -5,8 +5,6 @@ export interface TranscriberOptions {
   apiKey: string;
   model: string;
   silenceMs: number;
-  /** mots à bien reconnaître (le prénom et ses variantes) */
-  hints: () => string[];
   log: (s: string) => void;
 }
 
@@ -47,9 +45,14 @@ export class Transcriber {
     });
   }
 
-  /** (Re)envoie la config : à rappeler quand les prénoms changent. */
+  /**
+   * (Re)envoie la config.
+   * Volontairement SANS prompt ni langue imposée : avec un indice du type « Prénoms possibles : Nicolas »,
+   * le modèle recrache l'indice sur du bruit ou de l'anglais (faux appels), et une langue imposée
+   * fait « traduire » l'anglais en français en inventant des mots. Le prénom est retrouvé ensuite
+   * par une recherche tolérante aux fautes (detector.ts).
+   */
   configure() {
-    const hints = this.o.hints().filter(Boolean);
     this.send({
       type: 'session.update',
       session: {
@@ -58,11 +61,7 @@ export class Transcriber {
           input: {
             format: { type: 'audio/pcm', rate: 24000 },
             noise_reduction: { type: 'far_field' },
-            transcription: {
-              model: this.o.model,
-              language: 'fr',
-              ...(hints.length ? { prompt: `Réunion en français. Prénoms possibles : ${hints.join(', ')}.` } : {}),
-            },
+            transcription: { model: this.o.model },
             turn_detection: { type: 'server_vad', threshold: 0.5, prefix_padding_ms: 300, silence_duration_ms: this.o.silenceMs },
           },
         },
