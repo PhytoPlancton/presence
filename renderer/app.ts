@@ -1,10 +1,12 @@
 // Interface : réglages, état, historique. Le moteur audio est dans audio.ts.
 import type { AppEvent, ClipKind, Settings, VerdictAction } from '../src/shared';
 import { AudioEngine, isVirtualCable, listDevices } from './audio';
+import { KeywordSpotter } from './keyword';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const api = window.presence;
 const engine = new AudioEngine();
+const spotter = new KeywordSpotter();
 let settings: Settings;
 
 // ---------- État en haut ----------
@@ -76,7 +78,7 @@ function renderNames() {
     const x = document.createElement('button');
     x.textContent = '×';
     x.title = 'Retirer';
-    x.onclick = async () => { settings = await api.setSettings({ names: settings.names.filter((m) => m !== n) }); renderNames(); renderArm(); };
+    x.onclick = async () => { settings = await api.setSettings({ names: settings.names.filter((m) => m !== n) }); spotter.setNames(settings.names); renderNames(); renderArm(); };
     chip.append(x);
     return chip;
   }));
@@ -88,6 +90,7 @@ $<HTMLInputElement>('name-input').onkeydown = async (e) => {
   input.value = '';
   if (!added.length) return;
   settings = await api.setSettings({ names: [...settings.names, ...added] });
+  spotter.setNames(settings.names);
   renderNames();
   renderArm();
 };
@@ -167,6 +170,27 @@ async function restartOutput() {
 $<HTMLSelectElement>('mic-select').onchange = async (e) => { settings = await api.setSettings({ micDeviceId: (e.target as HTMLSelectElement).value }); restartOutput(); };
 $<HTMLSelectElement>('out-select').onchange = async (e) => { settings = await api.setSettings({ outputDeviceId: (e.target as HTMLSelectElement).value }); restartOutput(); };
 $<HTMLInputElement>('monitor').onchange = async (e) => { settings = await api.setSettings({ monitor: (e.target as HTMLInputElement).checked }); engine.monitor = settings.monitor; };
+$<HTMLInputElement>('eco').onchange = async (e) => {
+  settings = await api.setSettings({ eco: (e.target as HTMLInputElement).checked });
+  if (settings.eco) await startSpotter();
+  else setPhase('connecting');
+};
+
+// ---------- Mode éco : détection locale du prénom ----------
+
+spotter.onLog = (s) => api.log(s);
+spotter.onHit = (word) => { api.log(`Prénom repéré en local : ${word}`); api.kwsHit(word); setPhase('speech', `« ${word} » ?`, 3000); };
+api.onPcm((pcm) => { if (settings?.eco) spotter.feed(pcm); });
+async function startSpotter() {
+  try {
+    await spotter.load();
+    spotter.setNames(settings.names);
+  } catch (err) {
+    api.log(`Détection locale impossible : ${(err as Error).message}`);
+    setPhase('error', 'détection locale');
+  }
+}
+
 for (const [id, key] of [['delay-min', 'delayMinMs'], ['delay-max', 'delayMaxMs']] as const) {
   $<HTMLInputElement>(id).onchange = async (e) => { settings = await api.setSettings({ [key]: Math.max(0, Number((e.target as HTMLInputElement).value) || 0) }); };
 }
@@ -269,6 +293,8 @@ setInterval(() => {
   $<HTMLInputElement>('monitor').checked = settings.monitor;
   $<HTMLInputElement>('delay-min').value = String(settings.delayMinMs);
   $<HTMLInputElement>('delay-max').value = String(settings.delayMaxMs);
+  $<HTMLInputElement>('eco').checked = settings.eco;
+  if (settings.eco) void startSpotter();
   renderArm();
   renderMic();
   renderNames();

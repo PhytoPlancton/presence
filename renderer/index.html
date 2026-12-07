@@ -2,7 +2,8 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; media-src 'self' blob:" />
+  <!-- 'unsafe-eval' : exigé par le worker WebAssembly de Vosk (détection locale). Aucune page distante n'est chargée. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; media-src 'self' blob:; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src blob:; connect-src 'self' presence: blob: data:" />
   <title>Présence</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -74,6 +75,7 @@
         Aucun micro virtuel détecté. Installe <b>BlackHole 2ch</b> (Mac) ou <b>VB-Cable</b> (Windows), puis relance l'app.
       </p>
       <label class="toggle"><input id="monitor" type="checkbox" /> M'entendre répondre dans mon casque</label>
+      <label class="toggle"><input id="eco" type="checkbox" /> Mode éco : le prénom est repéré sur l'ordinateur, le cloud n'écoute que quelques secondes après</label>
       <div class="row">
         <label class="field small"><span>Délai ajouté min (ms)</span><input id="delay-min" type="number" min="0" step="100" /></label>
         <label class="field small"><span>max (ms)</span><input id="delay-max" type="number" min="0" step="100" /></label>

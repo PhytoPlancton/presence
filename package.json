@@ -1,9 +1,9 @@
 {
   "name": "presence",
-  "productName": "Présence",
+  "productName": "Pr\u00e9sence",
   "version": "0.1.0",
   "private": true,
-  "description": "POC : répond à ta place quand on dit ton prénom en visio.",
+  "description": "POC : r\u00e9pond \u00e0 ta place quand on dit ton pr\u00e9nom en visio.",
   "main": "dist/main.js",
   "scripts": {
     "build": "node build.mjs",
@@ -17,16 +17,42 @@
     "appId": "ai.presence.app",
     "productName": "Presence",
     "artifactName": "Presence-${version}-${arch}.${ext}",
-    "directories": { "output": "release" },
-    "files": ["dist/**/*", "package.json"],
-    "win": { "target": "portable" },
-    "portable": { "artifactName": "Presence-${version}-portable.exe" },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "Presence-${version}-portable.exe"
+    },
     "mac": {
-      "extraResources": [{ "from": "native/mac/audiotap", "to": "native/mac/audiotap" }],
-      "extendInfo": { "NSAudioCaptureUsageDescription": "Présence écoute le son de la visio pour repérer quand on t'appelle." }
-    }
+      "extraResources": [
+        {
+          "from": "native/mac/audiotap",
+          "to": "native/mac/audiotap"
+        }
+      ],
+      "extendInfo": {
+        "NSAudioCaptureUsageDescription": "Pr\u00e9sence \u00e9coute le son de la visio pour rep\u00e9rer quand on t'appelle."
+      }
+    },
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "*.tar.gz"
+        ]
+      }
+    ]
   },
   "dependencies": {
+    "vosk-browser": "^0.0.8",
     "ws": "^8.18.0"
   },
   "devDependencies": {

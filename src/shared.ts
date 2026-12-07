@@ -26,6 +26,8 @@ export interface Settings {
   delayMinMs: number;
   delayMaxMs: number;
   cooldownSec: number;
+  /** mode éco : le prénom est repéré en local (Vosk) ; le cloud ne transcrit que quelques secondes autour */
+  eco: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -39,6 +41,7 @@ export const defaultSettings: Settings = {
   delayMinMs: 200,
   delayMaxMs: 700,
   cooldownSec: 15,
+  eco: true,
 };
 
 export type AppEvent =
@@ -61,4 +64,8 @@ export interface PresenceApi {
   playback(playing: boolean): void;
   onEvent(cb: (e: AppEvent) => void): void;
   log(s: string): void;
+  /** mode éco : son de la visio (PCM16 mono 24 kHz) envoyé à la détection locale */
+  onPcm(cb: (pcm: ArrayBuffer) => void): void;
+  /** mode éco : la détection locale a entendu un prénom */
+  kwsHit(word: string): void;
 }

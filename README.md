@@ -21,6 +21,24 @@ ton vrai micro ──► [muet / ouvert] ──┐                              
 - Dans Teams, choisis le **micro virtuel** comme micro et reste démuté : c'est Présence qui coupe ou ouvre ton vrai micro.
 - Au démarrage, l'app est toujours **désarmée** et ton micro **coupé**. Si l'app se ferme, le micro virtuel ne transmet que du silence.
 
+
+## Mode éco (par défaut)
+
+Le prénom est repéré **sur l'ordinateur** par Vosk (WebAssembly, modèle français de 42 Mo, aucun son envoyé).
+Quand Vosk croit entendre le prénom, Présence attend la fin de la phrase (600 ms de silence) et envoie
+seulement cet extrait (~3 à 7 s, dont 3 s avant le prénom) à la transcription OpenAI, puis au classifieur.
+Vosk est volontairement trop sensible (il entend aussi « Nicole ») : c'est le cloud qui fait le tri.
+
+- Coût : quelques extraits par heure au lieu d'une transcription continue.
+- Latence : ~2 s après la fin de la phrase pour « Nicolas ? », ~2,5 s s'il faut le classifieur.
+- Décocher « Mode éco » dans Audio repasse en transcription continue (plus rapide d'environ 1 s, plus cher).
+
+Le modèle n'est pas dans git. Pour le récupérer (dev et build) :
+
+```bash
+mkdir -p models && cd models && curl -LO https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip && unzip -q vosk-model-small-fr-0.22.zip && tar -czf vosk-fr.tar.gz vosk-model-small-fr-0.22 && rm -rf vosk-model-small-fr-0.22 vosk-model-small-fr-0.22.zip
+```
+
 ## Installation (Mac)
 
 1. Micro virtuel : `brew install blackhole-2ch` (ou https://existential.audio/blackhole), puis redémarre le Mac.

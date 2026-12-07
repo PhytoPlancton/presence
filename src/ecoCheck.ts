@@ -1,0 +1,105 @@
+// Mode éco, côté process principal : garde les dernières secondes de son en mémoire et,
+// quand la détection locale entend le prénom, envoie seulement cet extrait à la transcription cloud.
+
+const RATE = 24000;
+const BYTES_PER_MS = (RATE * 2) / 1000;
+/** son gardé en mémoire */
+const KEEP_MS = 12_000;
+/** son pris AVANT le prénom (le début de la phrase) */
+const PRE_ROLL_MS = 3_000;
+/** si la phrase ne finit pas, on coupe au bout de… */
+const MAX_AFTER_HIT_MS = 6_000;
+/** on attend au moins ça après le prénom (« Nicolas, tu peux… ») */
+const MIN_AFTER_HIT_MS = 900;
+/** silence qui marque la fin de la phrase */
+const END_SILENCE_MS = 600;
+
+export interface EcoOptions {
+  apiKey: string;
+  model: string;
+  log: (s: string) => void;
+  /** texte transcrit de l'extrait, avec l'heure de fin de phrase */
+  onText: (text: string, speechEndAt: number) => void;
+}
+
+export class EcoChecker {
+  private chunks: { at: number; pcm: Buffer }[] = [];
+  private pending?: { hitAt: number; word: string; timer: NodeJS.Timeout; peak: number; quietSince: number };
+
+  constructor(private o: EcoOptions) {}
+
+  append(pcm: Buffer) {
+    const now = Date.now();
+    this.chunks.push({ at: now, pcm });
+    while (this.chunks.length && now - this.chunks[0].at > KEEP_MS) this.chunks.shift();
+
+    // fin de phrase = le niveau retombe nettement sous celui de la voix pendant END_SILENCE_MS
+    const p = this.pending;
+    if (!p) return;
+    const level = rms(pcm);
+    p.peak = Math.max(p.peak, level);
+    const quiet = level < Math.max(0.006, p.peak * 0.12);
+    if (!quiet) p.quietSince = 0;
+    else if (!p.quietSince) p.quietSince = now;
+    if (p.quietSince && now - p.quietSince >= END_SILENCE_MS && now - p.hitAt >= MIN_AFTER_HIT_MS) this.flush('fin de phrase');
+  }
+
+  /** la détection locale a entendu un prénom */
+  hit(word: string) {
+    if (this.pending) return;
+    const hitAt = Date.now();
+    this.o.log(`Éco : « ${word} » repéré en local, j'attends la fin de la phrase`);
+    this.pending = { hitAt, word, peak: 0, quietSince: 0, timer: setTimeout(() => this.flush('durée max'), MAX_AFTER_HIT_MS) };
+  }
+
+  private flush(why: string) {
+    const p = this.pending;
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending = undefined;
+    // heure de fin de la parole (avant le silence d'attente), pour l'anti-écho et la latence
+    const endAt = p.quietSince || Date.now();
+    const from = p.hitAt - PRE_ROLL_MS;
+    const pcm = Buffer.concat(this.chunks.filter((c) => c.at >= from).map((c) => c.pcm));
+    this.o.log(`Éco : envoi de ${(pcm.length / BYTES_PER_MS / 1000).toFixed(1)} s au cloud (${why})`);
+    this.transcribe(pcm)
+      .then((text) => {
+        this.o.log(`Éco : transcrit en ${Date.now() - endAt} ms`);
+        if (text) this.o.onText(text, endAt);
+      })
+      .catch((err) => this.o.log(`Éco : transcription en erreur : ${(err as Error).message}`));
+  }
+
+  private async transcribe(pcm: Buffer): Promise<string> {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(wav(pcm))], { type: 'audio/wav' }), 'extrait.wav');
+    form.append('model', this.o.model);
+    form.append('response_format', 'json');
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.o.apiKey}` },
+      body: form,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    const j = (await res.json()) as { text?: string };
+    return String(j.text ?? '').trim();
+  }
+}
+
+/** niveau moyen (0 à 1) d'un morceau PCM16 */
+function rms(pcm: Buffer): number {
+  let sum = 0;
+  const n = Math.floor(pcm.length / 2);
+  for (let i = 0; i < n; i++) { const v = pcm.readInt16LE(i * 2) / 32768; sum += v * v; }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
+/** PCM16 mono 24 kHz → fichier WAV */
+export function wav(pcm: Buffer): Buffer {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}

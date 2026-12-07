@@ -1,9 +1,11 @@
 // Process principal : fenêtre, réglages, transcription, détection de l'appel.
-import { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, ipcMain, net, protocol, session, systemPreferences } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { classify, type Verdict } from './classifier';
+import { EcoChecker } from './ecoCheck';
 import { findName, normalize, isNameList, pickDifferent } from './detector';
 import { defaultSettings, type AppEvent, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
@@ -83,6 +85,8 @@ function createWindow() {
   });
   win.loadFile(join(__dirname, 'renderer', 'index.html'));
   win.on('closed', () => { win = null; });
+  // erreurs de la fenêtre (y compris la détection locale) dans le journal
+  win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') log(`[fenêtre ${e.level}] ${e.message}`); });
 }
 
 // ---------- Transcription + détection ----------
@@ -110,7 +114,7 @@ function isEcho(speechEndAt: number) {
   return speechEndAt >= playStartAt - 200 && speechEndAt <= playEndAt + ECHO_TAIL_MS;
 }
 
-transcriber.onFinal = async (text, speechEndAt) => {
+async function handleFinal(text: string, speechEndAt: number) {
   if (isEcho(speechEndAt)) { log(`(écho ignoré) ${text}`); return; }
   const id = ++heardSerial;
   const context = recent.slice(-3);
@@ -160,7 +164,37 @@ transcriber.onFinal = async (text, speechEndAt) => {
     }
   }
   emit({ kind: 'verdict', id, intent: verdict.intent, reason: verdict.reason, ms: verdict.ms, action });
-};
+}
+transcriber.onFinal = (text, speechEndAt) => { void handleFinal(text, speechEndAt); };
+
+// ---------- Mode éco ----------
+// Le prénom est repéré en local (Vosk, dans la fenêtre) ; seul l'extrait autour part au cloud.
+
+const eco = new EcoChecker({ apiKey, model: sttModel, log, onText: (text, endAt) => { void handleFinal(text, endAt); } });
+
+/** tout le son de la visio passe par ici (Mac : binaire natif ; Windows : la fenêtre) */
+function onAudio(pcm: Buffer) {
+  if (settings.eco) {
+    eco.append(pcm);
+    win?.webContents.send('pcm', pcm);
+  } else {
+    transcriber.append(pcm);
+  }
+}
+
+/** applique le mode : éco = pas de transcription continue */
+function applyMode() {
+  if (!apiKey) return;
+  if (settings.eco) {
+    transcriber.close();
+    log('Mode éco : détection du prénom en local, le cloud ne reçoit que les extraits');
+    emit({ kind: 'status', status: 'listening', detail: 'mode éco' });
+  } else {
+    log('Mode continu : transcription cloud en permanence');
+    transcriber.connect();
+  }
+}
+ipcMain.on('kws:hit', (_e, word: string) => { if (settings.eco) eco.hit(word); });
 
 // ---------- IPC ----------
 
@@ -169,6 +203,7 @@ ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
   settings = { ...settings, ...patch };
   saveSettings();
   if ('armed' in patch) log(patch.armed ? 'ARMÉ' : 'Désarmé');
+  if ('eco' in patch) applyMode();
   return settings;
 });
 ipcMain.handle('clips:add', (_e, paths: string[], kind: ClipKind) => {
@@ -197,14 +232,14 @@ ipcMain.handle('clips:read', (_e, id: string) => {
   const buf = readFileSync(join(clipsDir, clip.file));
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
-ipcMain.on('audio:pcm', (_e, pcm: ArrayBuffer) => transcriber.append(Buffer.from(pcm)));
+ipcMain.on('audio:pcm', (_e, pcm: ArrayBuffer) => onAudio(Buffer.from(pcm)));
 
 // Sur Mac, le son système vient du binaire natif ; le vumètre est envoyé ~10 fois par seconde.
 let levelPeak = 0;
 let levelAt = 0;
 const macAudio = process.platform === 'darwin'
   ? new MacSystemAudio(app.getAppPath(), (pcm) => {
-    transcriber.append(pcm);
+    onAudio(pcm);
     levelPeak = Math.max(levelPeak, peakOf(pcm));
     if (Date.now() - levelAt > 100) { emit({ kind: 'level', level: levelPeak }); levelPeak = 0; levelAt = Date.now(); }
   }, log)
@@ -212,6 +247,10 @@ const macAudio = process.platform === 'darwin'
 ipcMain.on('log', (_e, s: string) => log(`[ui] ${s}`));
 
 // ---------- Démarrage ----------
+
+// Le modèle de détection locale est servi à la fenêtre par un protocole interne (presence://model/…).
+protocol.registerSchemesAsPrivileged([{ scheme: 'presence', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+const modelsDir = app.isPackaged ? join(process.resourcesPath, 'models') : join(app.getAppPath(), 'models');
 
 app.whenReady().then(async () => {
   log(`=== Présence démarré sur ${process.platform} (STT ${sttModel}, LLM ${llmModel}, données ${dataDir}) ===`);
@@ -233,11 +272,19 @@ app.whenReady().then(async () => {
     }
   });
 
+  protocol.handle('presence', async (req) => {
+    const file = join(modelsDir, basename(new URL(req.url).pathname));
+    const res = await net.fetch(pathToFileURL(file).toString());
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    return new Response(res.body, { status: res.status, headers });
+  });
+
   createWindow();
   win!.webContents.once('did-finish-load', () => {
     emit({ kind: 'capture', native: !!macAudio });
     if (!apiKey) { emit({ kind: 'status', status: 'nokey' }); return; }
-    transcriber.connect();
+    applyMode();
     macAudio?.start();
   });
 });

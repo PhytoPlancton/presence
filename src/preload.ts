@@ -11,6 +11,8 @@ const api: PresenceApi = {
   playback: (playing: boolean) => ipcRenderer.send('playback', playing),
   onEvent: (cb: (e: AppEvent) => void) => { ipcRenderer.on('event', (_e, ev: AppEvent) => cb(ev)); },
   log: (s: string) => ipcRenderer.send('log', s),
+  onPcm: (cb: (pcm: ArrayBuffer) => void) => { ipcRenderer.on('pcm', (_e, pcm: Uint8Array) => cb(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer)); },
+  kwsHit: (word: string) => ipcRenderer.send('kws:hit', word),
 };
 
 contextBridge.exposeInMainWorld('presence', api);
