@@ -6,7 +6,8 @@
 npm run dist:win
 ```
 
-Résultat : `release/Presence-0.1.0-portable.exe`, un seul fichier qui se lance sans installation.
+Résultat : `release/Presence-0.1.0-portable.exe` (~150 Mo, modèle de détection locale inclus), un seul fichier qui se lance sans installation.
+Il faut d'abord `models/vosk-fr.tar.gz` (voir le README, « Mode éco »).
 
 ## Sur le PC
 
@@ -35,4 +36,5 @@ Résultat : `release/Presence-0.1.0-portable.exe`, un seul fichier qui se lance 
 - [ ] L'historique affiche les phrases entendues.
 - [ ] « Tester en visio » sur un clip : un autre participant l'entend.
 - [ ] « Nicolas ? » dit par quelqu'un dans la visio → « Présent » en environ 1 seconde.
+- [ ] Le journal affiche « Détection locale prête » puis, quand on dit le prénom, « Éco : … envoi de X s au cloud ».
 - [ ] Aucune boucle : la réponse de l'app apparaît en « écho ignoré » dans le journal, ou pas du tout.
