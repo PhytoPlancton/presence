@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { classify, type Verdict } from './classifier';
 import { EcoChecker } from './ecoCheck';
 import { findName, normalize, isNameList, pickDifferent } from './detector';
-import { defaultSettings, type AppEvent, type ClipKind, type Settings, type VerdictAction } from './shared';
+import { defaultSettings, type AppEvent, type CameraCmd, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
 
@@ -47,9 +47,11 @@ const silenceMs = Number(env.SILENCE_MS) || 400;
 
 const dataDir = app.getPath('userData');
 const clipsDir = join(dataDir, 'clips');
+const videoDir = join(dataDir, 'video');
 const settingsPath = join(dataDir, 'settings.json');
 const logPath = join(dataDir, 'presence.log');
 mkdirSync(clipsDir, { recursive: true });
+mkdirSync(videoDir, { recursive: true });
 
 function log(s: string) {
   const line = `[${new Date().toISOString().slice(11, 23)}] ${s}`;
@@ -84,7 +86,7 @@ function createWindow() {
     webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.loadFile(join(__dirname, 'renderer', 'index.html'));
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; camWin?.close(); });
   // erreurs de la fenêtre (y compris la détection locale) dans le journal
   win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') log(`[fenêtre ${e.level}] ${e.message}`); });
 }
@@ -204,6 +206,7 @@ ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
   saveSettings();
   if ('armed' in patch) log(patch.armed ? 'ARMÉ' : 'Désarmé');
   if ('eco' in patch) applyMode();
+  if ('cameraDrops' in patch) camWin?.webContents.send('camera:cmd', 'reload');
   return settings;
 });
 ipcMain.handle('clips:add', (_e, paths: string[], kind: ClipKind) => {
@@ -232,6 +235,55 @@ ipcMain.handle('clips:read', (_e, id: string) => {
   const buf = readFileSync(join(clipsDir, clip.file));
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
+// ---------- Fausse caméra ----------
+// Une fenêtre joue la vidéo (floue, parfois figée) ; OBS la capture et en fait une caméra pour Teams.
+
+let camWin: BrowserWindow | null = null;
+function openCamera() {
+  if (camWin) { camWin.show(); camWin.focus(); return; }
+  camWin = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    title: 'Présence — caméra',
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    // continue à tourner même derrière d'autres fenêtres (OBS la capture)
+    webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
+  });
+  camWin.setMenuBarVisibility(false);
+  camWin.loadFile(join(__dirname, 'renderer', 'camera.html'));
+  camWin.on('page-title-updated', (e) => e.preventDefault());
+  camWin.on('closed', () => { camWin = null; });
+  camWin.webContents.on('console-message', (e) => { if (e.level === 'error') log(`[caméra error] ${e.message}`); });
+}
+ipcMain.on('camera:open', () => openCamera());
+ipcMain.on('camera:cmd', (_e, cmd: CameraCmd) => camWin?.webContents.send('camera:cmd', cmd));
+ipcMain.on('camera:state', (_e, title: string) => camWin?.setTitle(`Présence — caméra${title ? ` (${title})` : ''}`));
+ipcMain.handle('video:set', (_e, path: string) => {
+  const ext = extname(path).toLowerCase();
+  if (!['.mp4', '.mov', '.webm', '.m4v', '.mkv'].includes(ext)) throw new Error('format vidéo non pris en charge');
+  if (settings.video) { try { unlinkSync(join(videoDir, settings.video.file)); } catch { /* déjà supprimée */ } }
+  const file = `${randomUUID()}${ext}`;
+  copyFileSync(path, join(videoDir, file));
+  settings.video = { name: basename(path, ext), file };
+  saveSettings();
+  log(`Vidéo caméra : ${basename(path)}`);
+  camWin?.webContents.send('camera:cmd', 'reload');
+  return settings;
+});
+ipcMain.handle('video:remove', () => {
+  if (settings.video) { try { unlinkSync(join(videoDir, settings.video.file)); } catch { /* déjà supprimée */ } }
+  settings.video = undefined;
+  saveSettings();
+  camWin?.webContents.send('camera:cmd', 'reload');
+  return settings;
+});
+ipcMain.handle('video:read', () => {
+  if (!settings.video) return null;
+  const buf = readFileSync(join(videoDir, settings.video.file));
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+});
+
 ipcMain.on('audio:pcm', (_e, pcm: ArrayBuffer) => onAudio(Buffer.from(pcm)));
 
 // Sur Mac, le son système vient du binaire natif ; le vumètre est envoyé ~10 fois par seconde.

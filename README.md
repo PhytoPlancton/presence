@@ -39,6 +39,24 @@ Le modèle n'est pas dans git. Pour le récupérer (dev et build) :
 mkdir -p models && cd models && curl -LO https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip && unzip -q vosk-model-small-fr-0.22.zip && tar -czf vosk-fr.tar.gz vosk-model-small-fr-0.22 && rm -rf vosk-model-small-fr-0.22 vosk-model-small-fr-0.22.zip
 ```
 
+## Caméra (vidéo en boucle)
+
+Présence peut aussi jouer ta caméra : une vidéo de toi en boucle, floue comme une mauvaise connexion.
+- L'image alterne « très flou / très pixelisé » et « moins flou » toutes les 12 à 35 s.
+- Si « Figer l'image » est coché, elle se fige ~3 min (2 min 30 à 3 min 30) toutes les 8 à 18 min, puis repart.
+- Le titre de la fenêtre caméra indique l'état (« flou 7 », « figée 2:44 »).
+
+Teams n'accepte qu'une vraie caméra : on passe par **OBS** (gratuit, https://obsproject.com) et sa caméra virtuelle.
+
+1. Filme-toi 1 à 2 min, immobile, regard vers l'écran (mp4 ou mov).
+2. Dans Présence, carte **Caméra** : glisse la vidéo, puis **Ouvrir la fenêtre caméra**.
+3. Dans OBS : **Sources → + → Capture de fenêtre** (Windows : *Capture de fenêtre* ; Mac : *Capture d'écran macOS* → mode Fenêtre) → « Présence — caméra ».
+   Clic droit sur la source → **Transformer → Ajuster à l'écran**.
+4. Dans OBS, **Démarrer la caméra virtuelle**.
+5. Dans Teams : Paramètres → Périphériques → Caméra = **OBS Virtual Camera**.
+
+Ne réduis pas la fenêtre caméra (OBS ne capture plus une fenêtre réduite) : laisse-la derrière les autres.
+
 ## Installation (Mac)
 
 1. Micro virtuel : `brew install blackhole-2ch` (ou https://existential.audio/blackhole), puis redémarre le Mac.

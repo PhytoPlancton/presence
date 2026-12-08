@@ -17,9 +17,10 @@ const common = { bundle: true, sourcemap: true, logLevel: 'warning', target: 'es
 await build({ ...common, entryPoints: ['src/main.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['src/preload.ts'], outfile: 'dist/preload.js', platform: 'node', format: 'cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['renderer/app.ts'], outfile: 'dist/renderer/app.js', platform: 'browser', format: 'iife' });
+await build({ ...common, entryPoints: ['renderer/camera.ts'], outfile: 'dist/renderer/camera.js', platform: 'browser', format: 'iife' });
 
 mkdirSync('dist/renderer', { recursive: true });
-for (const f of ['index.html', 'style.css', 'pcm-worklet.js']) cpSync(`renderer/${f}`, `dist/renderer/${f}`);
+for (const f of ['index.html', 'camera.html', 'style.css', 'pcm-worklet.js']) cpSync(`renderer/${f}`, `dist/renderer/${f}`);
 
 if (process.argv.includes('--test')) {
   await build({ ...common, entryPoints: ['src/detector.test.ts'], outfile: 'dist-test/detector.test.js', platform: 'node', format: 'cjs' });

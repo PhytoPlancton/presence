@@ -62,6 +62,24 @@
     </section>
 
     <section class="card">
+      <h2>Caméra</h2>
+      <p class="hint">Ta vidéo tourne en boucle, floue comme une mauvaise connexion. Dans OBS : « Capture de fenêtre » sur
+        « Présence — caméra », puis « Démarrer la caméra virtuelle » ; dans Teams, choisis « OBS Virtual Camera ».</p>
+      <label class="drop" data-kind="video">
+        <input type="file" accept=".mp4,.mov,.webm,.m4v,.mkv,video/*" hidden />
+        <strong>Dépose ta vidéo ici</strong>
+        <span>ou clique pour la choisir (mp4, mov, webm)</span>
+      </label>
+      <ul id="video" class="clips"></ul>
+      <div class="row">
+        <button id="cam-open" class="ghost">Ouvrir la fenêtre caméra</button>
+        <button id="cam-freeze" class="ghost">Figer maintenant</button>
+        <button id="cam-resume" class="ghost">Reprendre</button>
+      </div>
+      <label class="toggle"><input id="cam-drops" type="checkbox" /> Figer l'image ~3 min de temps en temps (toutes les 8 à 18 min)</label>
+    </section>
+
+    <section class="card">
       <h2>Audio</h2>
       <label class="field">
         <span>Ton vrai micro</span>

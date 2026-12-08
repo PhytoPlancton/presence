@@ -128,7 +128,44 @@ async function addFiles(files: FileList | null, kind: ClipKind) {
   renderClips();
   renderArm();
 }
+// ---------- Caméra ----------
+
+function renderVideo() {
+  const ul = $('video');
+  if (!settings.video) { ul.replaceChildren(); return; }
+  const li = document.createElement('li');
+  const name = document.createElement('span');
+  name.className = 'clip-name';
+  name.textContent = settings.video.name;
+  const del = button('×', 'icon', async () => { settings = await api.removeVideo(); renderVideo(); });
+  del.title = 'Retirer';
+  li.append(name, del);
+  ul.replaceChildren(li);
+}
+async function setVideo(files: FileList | null) {
+  const f = files?.[0];
+  if (!f) return;
+  try {
+    settings = await api.setVideo(f);
+    renderVideo();
+  } catch (err) {
+    api.log(`Vidéo refusée : ${(err as Error).message}`);
+  }
+}
+$('cam-open').onclick = () => api.openCamera();
+$('cam-freeze').onclick = () => api.cameraCmd('freeze');
+$('cam-resume').onclick = () => api.cameraCmd('resume');
+$<HTMLInputElement>('cam-drops').onchange = async (e) => { settings = await api.setSettings({ cameraDrops: (e.target as HTMLInputElement).checked }); };
+
 document.querySelectorAll<HTMLLabelElement>('.drop').forEach((drop) => {
+  if (drop.dataset.kind === 'video') {
+    const input = drop.querySelector('input')!;
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); void setVideo(e.dataTransfer?.files ?? null); };
+    input.onchange = () => { void setVideo(input.files).then(() => { input.value = ''; }); };
+    return;
+  }
   const kind = drop.dataset.kind as ClipKind;
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
@@ -294,6 +331,8 @@ setInterval(() => {
   $<HTMLInputElement>('delay-min').value = String(settings.delayMinMs);
   $<HTMLInputElement>('delay-max').value = String(settings.delayMaxMs);
   $<HTMLInputElement>('eco').checked = settings.eco;
+  $<HTMLInputElement>('cam-drops').checked = settings.cameraDrops;
+  renderVideo();
   if (settings.eco) void startSpotter();
   renderArm();
   renderMic();

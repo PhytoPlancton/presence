@@ -28,6 +28,10 @@ export interface Settings {
   cooldownSec: number;
   /** mode éco : le prénom est repéré en local (Vosk) ; le cloud ne transcrit que quelques secondes autour */
   eco: boolean;
+  /** vidéo de la fausse caméra (copiée dans le dossier de l'app) */
+  video?: { name: string; file: string };
+  /** la caméra se fige de temps en temps ~3 min, comme une connexion qui lâche */
+  cameraDrops: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -42,6 +46,7 @@ export const defaultSettings: Settings = {
   delayMaxMs: 700,
   cooldownSec: 15,
   eco: true,
+  cameraDrops: true,
 };
 
 export type AppEvent =
@@ -68,4 +73,16 @@ export interface PresenceApi {
   onPcm(cb: (pcm: ArrayBuffer) => void): void;
   /** mode éco : la détection locale a entendu un prénom */
   kwsHit(word: string): void;
+  /** fausse caméra */
+  setVideo(file: File): Promise<Settings>;
+  removeVideo(): Promise<Settings>;
+  readVideo(): Promise<ArrayBuffer | null>;
+  openCamera(): void;
+  /** commande envoyée à la fenêtre caméra (« figer maintenant », « reprendre ») */
+  cameraCmd(cmd: CameraCmd): void;
+  onCameraCmd(cb: (cmd: CameraCmd) => void): void;
+  /** la fenêtre caméra indique son état (affiché dans son titre) */
+  cameraState(state: string): void;
 }
+
+export type CameraCmd = 'freeze' | 'resume' | 'reload';

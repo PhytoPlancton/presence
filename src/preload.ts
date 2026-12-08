@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { AppEvent, ClipKind, PresenceApi, Settings } from './shared';
+import type { AppEvent, CameraCmd, ClipKind, PresenceApi, Settings } from './shared';
 
 const api: PresenceApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -13,6 +13,13 @@ const api: PresenceApi = {
   log: (s: string) => ipcRenderer.send('log', s),
   onPcm: (cb: (pcm: ArrayBuffer) => void) => { ipcRenderer.on('pcm', (_e, pcm: Uint8Array) => cb(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer)); },
   kwsHit: (word: string) => ipcRenderer.send('kws:hit', word),
+  setVideo: (file: File) => ipcRenderer.invoke('video:set', webUtils.getPathForFile(file)),
+  removeVideo: () => ipcRenderer.invoke('video:remove'),
+  readVideo: () => ipcRenderer.invoke('video:read'),
+  openCamera: () => ipcRenderer.send('camera:open'),
+  cameraCmd: (cmd: CameraCmd) => ipcRenderer.send('camera:cmd', cmd),
+  onCameraCmd: (cb: (cmd: CameraCmd) => void) => { ipcRenderer.on('camera:cmd', (_e, cmd: CameraCmd) => cb(cmd)); },
+  cameraState: (state: string) => ipcRenderer.send('camera:state', state),
 };
 
 contextBridge.exposeInMainWorld('presence', api);
