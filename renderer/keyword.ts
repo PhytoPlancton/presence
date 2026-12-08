@@ -2,6 +2,9 @@
 // Volontairement « trop sensible » (il entend aussi Nicole, nicotine…) : le tri fin est fait ensuite
 // par le cloud, sur les quelques secondes autour du prénom seulement.
 import { createModel, type Model, type KaldiRecognizer } from 'vosk-browser';
+// ~400 mots français courants : la parole ordinaire est rattachée à eux plutôt qu'au prénom.
+// Sans eux, Vosk « entend » le prénom dans une phrase sur quatre (mesuré : 12/30 faux → 1/30).
+import filler from './filler-fr.json';
 
 const MODEL_URL = 'presence://model/vosk-fr.tar.gz';
 const RATE = 24000;
@@ -32,8 +35,9 @@ export class KeywordSpotter {
     this.rec?.remove();
     this.rec = undefined;
     if (!this.words.length) return;
-    // [unk] absorbe tout le reste : le recognizer ne sort que les prénoms ou « [unk] »
-    const rec = new this.model.KaldiRecognizer(RATE, JSON.stringify([...this.words, '[unk]']));
+    // grammaire = prénoms + mots courants + [unk] pour le reste
+    const others = (filler as string[]).filter((w) => !this.words.includes(w));
+    const rec = new this.model.KaldiRecognizer(RATE, JSON.stringify([...this.words, ...others, '[unk]']));
     rec.on('partialresult', (m: any) => this.check(String(m.result?.partial ?? '')));
     rec.on('result', (m: any) => {
       this.check(String(m.result?.text ?? ''));

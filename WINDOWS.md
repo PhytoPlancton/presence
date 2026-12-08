@@ -6,14 +6,14 @@
 npm run dist:win
 ```
 
-Résultat : `release/Presence-0.1.0-portable.exe` (~150 Mo, modèle de détection locale inclus), un seul fichier qui se lance sans installation.
+Résultat : `release/Presence-0.1.1-portable.exe` (~150 Mo, modèle de détection locale inclus), un seul fichier qui se lance sans installation.
 Il faut d'abord `models/vosk-fr.tar.gz` (voir le README, « Mode éco »).
 
 ## Sur le PC
 
 1. **Micro virtuel** : installe **VB-Cable** (https://vb-audio.com/Cable), en lançant `VBCABLE_Setup_x64.exe` en administrateur, puis redémarre.
-2. Copie `Presence-0.1.0-portable.exe` dans un dossier, par exemple `Documents\Presence`.
-3. **Dans le même dossier**, crée un fichier `.env` avec ta clé OpenAI :
+2. Copie `Presence-0.1.1-portable.exe` dans un dossier, par exemple `Documents\Presence`.
+3. **Dans le même dossier**, crée un fichier `.env` avec ta clé OpenAI (Bloc-notes → Enregistrer sous → nom `".env"` **avec les guillemets**, sinon Windows ajoute `.txt`) :
    ```
    OPENAI_API_KEY=sk-...
    ```
@@ -28,7 +28,12 @@ Il faut d'abord `models/vosk-fr.tar.gz` (voir le README, « Mode éco »).
 ## Différences avec le Mac
 
 - La capture du son système passe par Chromium (loopback WASAPI) : pas d'autorisation à donner.
-- Le journal est dans `%APPDATA%\Presence\presence.log`.
+- Le journal est dans `%APPDATA%\Présence\presence.log` (avec l'accent). Pour en voir la fin dans PowerShell :
+  ```powershell
+  Get-Content "$env:APPDATA\Pr*sence\presence.log" -Tail 40 -Encoding UTF8
+  ```
+- En **Bureau à distance (RDP)**, Windows peut masquer les appareils audio du PC : régler « Lecture audio » sur « l'ordinateur distant »
+  et ne pas rediriger le micro, puis se reconnecter. Chrome Remote Desktop, AnyDesk ou Parsec ne posent pas ce problème.
 
 ## Ce qu'il faut vérifier au premier test
 
