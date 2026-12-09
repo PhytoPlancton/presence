@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { classify, type Verdict } from './classifier';
 import { EcoChecker } from './ecoCheck';
-import { findName, normalize, isNameList, pickDifferent } from './detector';
+import { findName, normalize, isNameList, isSimpleCall, pickDifferent } from './detector';
 import { defaultSettings, type AppEvent, type CameraCmd, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
@@ -134,9 +134,9 @@ async function handleFinal(text: string, speechEndAt: number) {
 
   let verdict: Verdict;
   try {
-    // Raccourci : la phrase n'est QUE le prénom (« Nicolas ? ») → appel certain, pas besoin du LLM.
-    verdict = normalize(text) === normalize(matched)
-      ? { intent: 'call', reason: 'prénom seul', ms: 0 }
+    // Raccourci : simple appel de présence (« Nicolas ? », « Nicolas, tu es là ? ») → pas besoin du LLM (~1 s gagnée).
+    verdict = isSimpleCall(text, matched)
+      ? { intent: 'call', reason: 'appel simple (raccourci)', ms: 0 }
       : await classify({ apiKey, model: llmModel, name: matched, sentence: text, context });
   } catch (err) {
     log(`Classifieur en erreur: ${(err as Error).message}`);

@@ -200,6 +200,7 @@ async function restartOutput() {
   try {
     await engine.startOutput(settings.outputDeviceId, settings.micDeviceId);
     engine.setMicMuted(settings.micMuted);
+    void engine.preload(settings.clips.map((c) => c.id));
   } catch (err) {
     api.log(`Sortie audio: ${(err as Error).message}`);
     setPhase('error', 'sortie audio');

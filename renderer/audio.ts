@@ -117,7 +117,7 @@ export class AudioEngine {
       src.buffer = buf;
       src.connect(ctx.destination);
       jobs.push(new Promise((res) => { src.onended = () => { this.playing--; this.applyMicGain(); res(); }; }));
-      src.start();
+      src.start(0, leadIn(buf));
     }
     if (opts.toMonitor && this.monitorCtx) {
       const ctx = this.monitorCtx;
@@ -128,12 +128,40 @@ export class AudioEngine {
       src.buffer = buf;
       src.connect(g).connect(ctx.destination);
       jobs.push(new Promise((res) => { src.onended = () => res(); }));
-      src.start();
+      src.start(0, leadIn(buf));
     }
     await Promise.all(jobs);
   }
 
+  /** Décode les clips à l'avance : la première réponse part sans attendre le décodage. */
+  async preload(ids: string[]) {
+    const ctx = this.outCtx;
+    if (!ctx) return;
+    for (const id of ids) {
+      if (this.cache.has(id)) continue;
+      try { this.cache.set(id, await this.buffer(ctx, id)); } catch { /* clip illisible : on verra à la lecture */ }
+    }
+  }
+
   forget(id: string) { this.cache.delete(id); this.raw.delete(id); }
+}
+
+/**
+ * Silence en début de clip, en secondes (à sauter) : beaucoup d'enregistrements commencent
+ * par un blanc, qui s'ajoute au délai de réponse. On garde 30 ms avant le premier son.
+ */
+const leadCache = new WeakMap<AudioBuffer, number>();
+export function leadIn(buf: AudioBuffer): number {
+  const known = leadCache.get(buf);
+  if (known !== undefined) return known;
+  let first = buf.length;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < Math.min(first, d.length); i++) if (Math.abs(d[i]) > 0.02) { first = i; break; }
+  }
+  const sec = first >= buf.length ? 0 : Math.max(0, first / buf.sampleRate - 0.03);
+  leadCache.set(buf, sec);
+  return sec;
 }
 
 export async function listDevices() {

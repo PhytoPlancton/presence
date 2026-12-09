@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findName, normalize, isNameList, pickDifferent } from './detector';
+import { findName, normalize, isNameList, isSimpleCall, pickDifferent } from './detector';
 
 const names = ['Nicolas', 'Nico'];
 
@@ -38,4 +38,18 @@ test('pickDifferent évite le précédent', () => {
   for (let i = 0; i < 20; i++) assert.notEqual(pickDifferent(['a', 'b', 'c'], 'a'), 'a');
   assert.equal(pickDifferent(['a'], 'a'), 'a');
   assert.equal(pickDifferent([], undefined), undefined);
+});
+
+test('isSimpleCall : appels de présence évidents', () => {
+  for (const t of ['Nicolas ?', 'Nicolas, tu es là ?', 'Ok, Nicolas, tu es toujours là ?', 'Nicolas ? Tu nous entends ?',
+    'Nicola, tu nous entends?', 'Bon, on passe au point suivant. Nicolas, tu es là ?', 'Nicolas, t\'es avec nous ?']) {
+    assert.equal(isSimpleCall(t, 'Nicolas'), true, t);
+  }
+});
+
+test("isSimpleCall : tout le reste passe par le classifieur", () => {
+  for (const t of ['Nicolas, qu\'est-ce que tu en penses ?', 'Nicolas m\'a envoyé le rapport.', 'Comme disait Nicolas, tu es là ?',
+    'Nicolas est là ?', 'On attendra Nicolas.', 'Nicolas, tu es là ? Tu peux nous faire le point ?', 'Nicolas Sarkozy était président.']) {
+    assert.equal(isSimpleCall(t, 'Nicolas'), false, t);
+  }
 });

@@ -1,6 +1,8 @@
 // Mode éco, côté process principal : garde les dernières secondes de son en mémoire et,
 // quand la détection locale entend le prénom, envoie seulement cet extrait à la transcription cloud.
 
+import WebSocket from 'ws';
+
 const RATE = 24000;
 const BYTES_PER_MS = (RATE * 2) / 1000;
 /** son gardé en mémoire */
@@ -12,7 +14,7 @@ const MAX_AFTER_HIT_MS = 6_000;
 /** on attend au moins ça après le prénom (« Nicolas, tu peux… ») */
 const MIN_AFTER_HIT_MS = 900;
 /** silence qui marque la fin de la phrase */
-const END_SILENCE_MS = 600;
+const END_SILENCE_MS = 400;
 
 export interface EcoOptions {
   apiKey: string;
@@ -24,7 +26,7 @@ export interface EcoOptions {
 
 export class EcoChecker {
   private chunks: { at: number; pcm: Buffer }[] = [];
-  private pending?: { hitAt: number; word: string; timer: NodeJS.Timeout; peak: number; quietSince: number };
+  private pending?: { hitAt: number; word: string; timer: NodeJS.Timeout; peak: number; quietSince: number; live?: LiveTranscript };
 
   constructor(private o: EcoOptions) {}
 
@@ -36,6 +38,7 @@ export class EcoChecker {
     // fin de phrase = le niveau retombe nettement sous celui de la voix pendant END_SILENCE_MS
     const p = this.pending;
     if (!p) return;
+    p.live?.append(pcm);
     const level = rms(pcm);
     p.peak = Math.max(p.peak, level);
     const quiet = level < Math.max(0.006, p.peak * 0.12);
@@ -49,7 +52,13 @@ export class EcoChecker {
     if (this.pending) return;
     const hitAt = Date.now();
     this.o.log(`Éco : « ${word} » repéré en local, j'attends la fin de la phrase`);
-    this.pending = { hitAt, word, peak: 0, quietSince: 0, timer: setTimeout(() => this.flush('durée max'), MAX_AFTER_HIT_MS) };
+    // le son part déjà en temps réel pendant la fin de la phrase : à la fin, il ne reste qu'à demander le texte
+    let live: LiveTranscript | undefined;
+    try {
+      live = new LiveTranscript(this.o.apiKey, this.o.model, this.o.log);
+      for (const c of this.chunks) if (c.at >= hitAt - PRE_ROLL_MS) live.append(c.pcm);
+    } catch (err) { this.o.log(`Éco : temps réel indisponible : ${(err as Error).message}`); }
+    this.pending = { hitAt, word, peak: 0, quietSince: 0, live, timer: setTimeout(() => this.flush('durée max'), MAX_AFTER_HIT_MS) };
   }
 
   private flush(why: string) {
@@ -62,7 +71,7 @@ export class EcoChecker {
     const from = p.hitAt - PRE_ROLL_MS;
     const pcm = Buffer.concat(this.chunks.filter((c) => c.at >= from).map((c) => c.pcm));
     this.o.log(`Éco : envoi de ${(pcm.length / BYTES_PER_MS / 1000).toFixed(1)} s au cloud (${why})`);
-    this.transcribe(pcm)
+    this.transcribe(pcm, p.live)
       .then((text) => {
         this.o.log(`Éco : transcrit en ${Date.now() - endAt} ms`);
         if (text) this.o.onText(text, endAt);
@@ -74,21 +83,29 @@ export class EcoChecker {
    * La latence de l'API varie beaucoup (1 à 20 s) : on envoie l'extrait à deux modèles
    * en parallèle et on garde la première réponse ; l'autre requête est annulée.
    */
-  private async transcribe(pcm: Buffer): Promise<string> {
+  private async transcribe(pcm: Buffer, live?: LiveTranscript): Promise<string> {
     const body = new Blob([new Uint8Array(ulawWav(pcm))], { type: "audio/wav" });
     const models = [...new Set([this.o.model, 'whisper-1'])];
     const ctrls = models.map(() => new AbortController());
     const start = Date.now();
-    try {
-      return await Promise.any(models.map(async (model, i) => {
-        const text = await this.request(body, model, ctrls[i].signal);
-        this.o.log(`Éco : ${model} a répondu le premier (${Date.now() - start} ms)`);
+    const racers = models.map(async (model, i) => {
+      const text = await this.request(body, model, ctrls[i].signal);
+      this.o.log(`Éco : ${model} a répondu le premier (${Date.now() - start} ms)`);
+      return text;
+    });
+    if (live) {
+      racers.push(live.commit(15_000).then((text) => {
+        this.o.log(`Éco : temps réel a répondu le premier (${Date.now() - start} ms)`);
         return text;
       }));
+    }
+    try {
+      return await Promise.any(racers);
     } catch (err) {
       throw (err as AggregateError).errors?.[0] ?? err;
     } finally {
       ctrls.forEach((c) => c.abort());
+      live?.close();
     }
   }
 
@@ -160,4 +177,84 @@ function ulaw(s: number): number {
   for (let mask = 0x4000; (v & mask) === 0 && exp > 0; mask >>= 1) exp--;
   const mant = (v >> (exp + 3)) & 0x0f;
   return ~(sign | (exp << 4) | mant) & 0xff;
+}
+
+/**
+ * Transcription en temps réel d'un seul extrait (OpenAI Realtime) : ouverte dès que le prénom est repéré,
+ * elle reçoit le son au fil de l'eau ; à la fin de la phrase, commit() rend le texte en quelques centaines de ms.
+ * Le son est envoyé en μ-law 8 kHz (≈ 11 Ko/s) pour tenir sur une connexion lente.
+ */
+export class LiveTranscript {
+  private ws: WebSocket;
+  private queue: string[] = [];
+  private result: Promise<string>;
+
+  constructor(apiKey: string, model: string, private log: (s: string) => void) {
+    this.ws = new WebSocket('wss://api.openai.com/v1/realtime?intent=transcription', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    this.result = new Promise<string>((resolve, reject) => {
+      this.ws.on('message', (data) => {
+        let j: any;
+        try { j = JSON.parse(data.toString()); } catch { return; }
+        if (j.type === 'conversation.item.input_audio_transcription.completed') resolve(String(j.transcript ?? '').trim());
+        else if (j.type === 'error') reject(new Error(`temps réel : ${j.error?.message ?? 'erreur'}`));
+      });
+      this.ws.on('error', (err) => reject(new Error(`temps réel : ${err.message}`)));
+      this.ws.on('close', () => reject(new Error('temps réel : connexion fermée')));
+    });
+    this.result.catch(() => {}); // évite un rejet non géré si l'envoi classique a gagné
+    this.ws.on('open', () => {
+      this.ws.send(JSON.stringify({
+        type: 'session.update',
+        session: {
+          type: 'transcription',
+          audio: {
+            input: {
+              format: { type: 'audio/pcmu' },
+              transcription: { model, language: 'fr' },
+              turn_detection: null,
+            },
+          },
+        },
+      }));
+      for (const m of this.queue) this.ws.send(m);
+      this.queue = [];
+    });
+  }
+
+  private send(obj: unknown) {
+    const m = JSON.stringify(obj);
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(m);
+    else if (this.ws.readyState === WebSocket.CONNECTING) this.queue.push(m);
+  }
+
+  /** PCM16 mono 24 kHz */
+  append(pcm: Buffer) {
+    this.send({ type: 'input_audio_buffer.append', audio: pcmu8k(pcm).toString('base64') });
+  }
+
+  /** fin de la phrase : demande le texte */
+  commit(timeoutMs: number): Promise<string> {
+    this.send({ type: 'input_audio_buffer.commit' });
+    return Promise.race([
+      this.result,
+      new Promise<string>((_, reject) => setTimeout(() => reject(new Error('temps réel : délai dépassé')), timeoutMs)),
+    ]);
+  }
+
+  close() {
+    try { this.ws.close(); } catch { /* déjà fermé */ }
+  }
+}
+
+/** PCM16 24 kHz → μ-law 8 kHz (moyenne de 3 échantillons, puis G.711) */
+export function pcmu8k(pcm: Buffer): Buffer {
+  const n = Math.floor(pcm.length / 6);
+  const out = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) {
+    const a = pcm.readInt16LE(i * 6), b = pcm.readInt16LE(i * 6 + 2), c = pcm.readInt16LE(i * 6 + 4);
+    out[i] = ulaw(Math.round((a + b + c) / 3));
+  }
+  return out;
 }
