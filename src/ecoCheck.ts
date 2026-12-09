@@ -75,7 +75,7 @@ export class EcoChecker {
    * en parallèle et on garde la première réponse ; l'autre requête est annulée.
    */
   private async transcribe(pcm: Buffer): Promise<string> {
-    const body = new Blob([new Uint8Array(wav(pcm))], { type: "audio/wav" });
+    const body = new Blob([new Uint8Array(ulawWav(pcm))], { type: "audio/wav" });
     const models = [...new Set([this.o.model, 'whisper-1'])];
     const ctrls = models.map(() => new AbortController());
     const start = Date.now();
@@ -126,4 +126,38 @@ export function wav(pcm: Buffer): Buffer {
   h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
   h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([h, pcm]);
+}
+
+/**
+ * PCM16 mono 24 kHz → WAV μ-law 16 kHz : 3 fois plus léger que le WAV brut.
+ * L'envoi est souvent limité par le débit montant : 225 Ko mettaient ~7 s, 75 Ko ~3 s.
+ */
+export function ulawWav(pcm: Buffer): Buffer {
+  const OUT = 16000;
+  const nIn = Math.floor(pcm.length / 2);
+  const n = Math.floor((nIn * OUT) / RATE);
+  const data = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * RATE) / OUT, j = Math.floor(x), f = x - j;
+    const a = pcm.readInt16LE(j * 2), b = j + 1 < nIn ? pcm.readInt16LE((j + 1) * 2) : a;
+    data[i] = ulaw(Math.round(a + (b - a) * f));
+  }
+  const h = Buffer.alloc(58);
+  h.write('RIFF', 0); h.writeUInt32LE(50 + n, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(18, 16); h.writeUInt16LE(7, 20); h.writeUInt16LE(1, 22); // 7 = μ-law
+  h.writeUInt32LE(OUT, 24); h.writeUInt32LE(OUT, 28); h.writeUInt16LE(1, 32); h.writeUInt16LE(8, 34); h.writeUInt16LE(0, 36);
+  h.write('fact', 38); h.writeUInt32LE(4, 42); h.writeUInt32LE(n, 46);
+  h.write('data', 50); h.writeUInt32LE(n, 54);
+  return Buffer.concat([h, data]);
+}
+
+/** échantillon PCM16 → octet μ-law (G.711) */
+function ulaw(s: number): number {
+  const BIAS = 0x84, CLIP = 32635;
+  const sign = s < 0 ? 0x80 : 0;
+  let v = Math.min(Math.abs(s), CLIP) + BIAS;
+  let exp = 7;
+  for (let mask = 0x4000; (v & mask) === 0 && exp > 0; mask >>= 1) exp--;
+  const mant = (v >> (exp + 3)) & 0x0f;
+  return ~(sign | (exp << 4) | mant) & 0xff;
 }

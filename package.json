@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node build.mjs --test && node --test dist-test/detector.test.js",
+    "test": "node build.mjs --test && node --test dist-test/detector.test.js dist-test/ecoCheck.test.js",
     "start": "node build.mjs && electron .",
     "dist:win": "node build.mjs && electron-builder --win portable --x64",
     "dist:mac": "node build.mjs && electron-builder --mac dir"

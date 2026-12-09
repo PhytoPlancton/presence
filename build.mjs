@@ -23,5 +23,5 @@ mkdirSync('dist/renderer', { recursive: true });
 for (const f of ['index.html', 'camera.html', 'style.css', 'pcm-worklet.js']) cpSync(`renderer/${f}`, `dist/renderer/${f}`);
 
 if (process.argv.includes('--test')) {
-  await build({ ...common, entryPoints: ['src/detector.test.ts'], outfile: 'dist-test/detector.test.js', platform: 'node', format: 'cjs' });
+  await build({ ...common, entryPoints: ['src/detector.test.ts', 'src/ecoCheck.test.ts'], outdir: 'dist-test', platform: 'node', format: 'cjs' });
 }
