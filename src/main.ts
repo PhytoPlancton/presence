@@ -34,6 +34,11 @@ function loadEnv(): Record<string, string> {
       if (m) out[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
     }
     out.__ENV_FILE = p;
+    // copie dans le dossier de données : une nouvelle version de l'exe, lancée d'ailleurs, retrouvera la clé
+    const keep = join(app.getPath('userData'), '.env');
+    if (p !== keep && !existsSync(keep)) {
+      try { mkdirSync(dirname(keep), { recursive: true }); copyFileSync(p, keep); } catch { /* pas grave */ }
+    }
     break;
   }
   return out;
