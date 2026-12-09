@@ -39,6 +39,16 @@ Il faut d'abord `models/vosk-fr.tar.gz` (voir le README, « Mode éco »).
 - En **Bureau à distance (RDP)**, Windows peut masquer les appareils audio du PC : régler « Lecture audio » sur « l'ordinateur distant »
   et ne pas rediriger le micro, puis se reconnecter. Chrome Remote Desktop, AnyDesk ou Parsec ne posent pas ce problème.
 
+## Pièges vus en test réel
+
+- **Sortie son par défaut de Windows** : elle doit être tes haut-parleurs ou ton casque (ex. Realtek), **jamais CABLE Input**.
+  Présence écoute la sortie par défaut ; si c'est le câble, il n'entend pas la réunion et les autres s'entendent en écho.
+  Après avoir changé la sortie par défaut, recharge Présence (menu View → Reload).
+- **Caméra introuvable dans Chrome / Teams** après avoir installé OBS : ferme complètement le navigateur (ou Teams) et rouvre-le,
+  avec la caméra virtuelle déjà démarrée dans OBS.
+- **Dans OBS** : Capture de fenêtre → « [Presence.exe]: Présence — caméra », méthode **Moderne (WGC)**, curseur décoché,
+  puis clic droit → Transformer → Étirer à l'écran (Ctrl+S).
+
 ## Ce qu'il faut vérifier au premier test
 
 - [ ] Le vumètre « Son de la visio » bouge quand une vidéo YouTube joue.
