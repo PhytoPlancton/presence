@@ -6,13 +6,13 @@
 npm run dist:win
 ```
 
-Résultat : `release/Presence-0.2.0-portable.exe` (~150 Mo, modèle de détection locale inclus), un seul fichier qui se lance sans installation.
+Résultat : `release/Presence-0.2.1-portable.exe` (~150 Mo, modèle de détection locale inclus), un seul fichier qui se lance sans installation.
 Il faut d'abord `models/vosk-fr.tar.gz` (voir le README, « Mode éco »).
 
 ## Sur le PC
 
 1. **Micro virtuel** : installe **VB-Cable** (https://vb-audio.com/Cable), en lançant `VBCABLE_Setup_x64.exe` en administrateur, puis redémarre.
-2. Copie `Presence-0.2.0-portable.exe` dans un dossier, par exemple `Documents\Presence`.
+2. Copie `Presence-0.2.1-portable.exe` dans un dossier, par exemple `Documents\Presence`.
 3. **Dans le même dossier**, crée un fichier `.env` avec ta clé OpenAI (Bloc-notes → Enregistrer sous → nom `".env"` **avec les guillemets**, sinon Windows ajoute `.txt`) :
    ```
    OPENAI_API_KEY=sk-...

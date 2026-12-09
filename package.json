@@ -1,7 +1,7 @@
 {
   "name": "presence",
   "productName": "Pr\u00e9sence",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "POC : r\u00e9pond \u00e0 ta place quand on dit ton pr\u00e9nom en visio.",
   "main": "dist/main.js",
