@@ -44,7 +44,7 @@ mkdir -p models && cd models && curl -LO https://alphacephei.com/vosk/models/vos
 Présence peut aussi jouer ta caméra : une vidéo de toi en boucle, floue comme une mauvaise connexion.
 - L'image alterne « très flou / très pixelisé » et « moins flou » toutes les 12 à 35 s.
 - Si « Figer l'image » est coché, elle se fige ~3 min (2 min 30 à 3 min 30) toutes les 8 à 18 min, puis repart.
-- Le titre de la fenêtre caméra indique l'état (« flou 7 », « figée 2:44 »).
+- La carte Caméra indique l'état (« Caméra : flou 7 », « Caméra : figée 2:44 »). La fenêtre caméra n'a pas de cadre : glisse-la pour la déplacer.
 
 Teams n'accepte qu'une vraie caméra : on passe par **OBS** (gratuit, https://obsproject.com) et sa caméra virtuelle.
 

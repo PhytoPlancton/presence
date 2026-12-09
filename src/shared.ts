@@ -83,6 +83,7 @@ export interface PresenceApi {
   onCameraCmd(cb: (cmd: CameraCmd) => void): void;
   /** la fenêtre caméra indique son état (affiché dans son titre) */
   cameraState(state: string): void;
+  onCameraState(cb: (state: string) => void): void;
 }
 
 export type CameraCmd = 'freeze' | 'resume' | 'reload';

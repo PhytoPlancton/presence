@@ -245,6 +245,8 @@ function openCamera() {
     width: 1280,
     height: 720,
     title: 'Présence — caméra',
+    // sans cadre : OBS capture la vidéo seule, sans barre de titre (on la déplace en la glissant)
+    frame: false,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     // continue à tourner même derrière d'autres fenêtres (OBS la capture)
@@ -253,12 +255,13 @@ function openCamera() {
   camWin.setMenuBarVisibility(false);
   camWin.loadFile(join(__dirname, 'renderer', 'camera.html'));
   camWin.on('page-title-updated', (e) => e.preventDefault());
-  camWin.on('closed', () => { camWin = null; });
+  camWin.on('closed', () => { camWin = null; win?.webContents.send('camera:state', ''); });
   camWin.webContents.on('console-message', (e) => { if (e.level === 'error') log(`[caméra error] ${e.message}`); });
 }
 ipcMain.on('camera:open', () => openCamera());
 ipcMain.on('camera:cmd', (_e, cmd: CameraCmd) => camWin?.webContents.send('camera:cmd', cmd));
-ipcMain.on('camera:state', (_e, title: string) => camWin?.setTitle(`Présence — caméra${title ? ` (${title})` : ''}`));
+// Le titre de la fenêtre reste fixe pour qu'OBS la retrouve ; l'état s'affiche dans la fenêtre principale.
+ipcMain.on('camera:state', (_e, state: string) => win?.webContents.send('camera:state', state));
 ipcMain.handle('video:set', (_e, path: string) => {
   const ext = extname(path).toLowerCase();
   if (!['.mp4', '.mov', '.webm', '.m4v', '.mkv'].includes(ext)) throw new Error('format vidéo non pris en charge');

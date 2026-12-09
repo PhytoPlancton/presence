@@ -20,6 +20,7 @@ const api: PresenceApi = {
   cameraCmd: (cmd: CameraCmd) => ipcRenderer.send('camera:cmd', cmd),
   onCameraCmd: (cb: (cmd: CameraCmd) => void) => { ipcRenderer.on('camera:cmd', (_e, cmd: CameraCmd) => cb(cmd)); },
   cameraState: (state: string) => ipcRenderer.send('camera:state', state),
+  onCameraState: (cb: (state: string) => void) => { ipcRenderer.on('camera:state', (_e, s: string) => cb(s)); },
 };
 
 contextBridge.exposeInMainWorld('presence', api);
