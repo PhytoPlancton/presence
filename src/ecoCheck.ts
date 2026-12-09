@@ -70,17 +70,41 @@ export class EcoChecker {
       .catch((err) => this.o.log(`Éco : transcription en erreur : ${(err as Error).message}`));
   }
 
+  /**
+   * La latence de l'API varie beaucoup (1 à 20 s) : on envoie l'extrait à deux modèles
+   * en parallèle et on garde la première réponse ; l'autre requête est annulée.
+   */
   private async transcribe(pcm: Buffer): Promise<string> {
+    const body = new Blob([new Uint8Array(wav(pcm))], { type: "audio/wav" });
+    const models = [...new Set([this.o.model, 'whisper-1'])];
+    const ctrls = models.map(() => new AbortController());
+    const start = Date.now();
+    try {
+      return await Promise.any(models.map(async (model, i) => {
+        const text = await this.request(body, model, ctrls[i].signal);
+        this.o.log(`Éco : ${model} a répondu le premier (${Date.now() - start} ms)`);
+        return text;
+      }));
+    } catch (err) {
+      throw (err as AggregateError).errors?.[0] ?? err;
+    } finally {
+      ctrls.forEach((c) => c.abort());
+    }
+  }
+
+  private async request(body: Blob, model: string, signal: AbortSignal): Promise<string> {
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(wav(pcm))], { type: 'audio/wav' }), 'extrait.wav');
-    form.append('model', this.o.model);
+    form.append("file", body, "extrait.wav");
+    form.append('model', model);
+    form.append('language', 'fr');
     form.append('response_format', 'json');
     const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.o.apiKey}` },
       body: form,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw new Error(`${model} : HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
     const j = (await res.json()) as { text?: string };
     return String(j.text ?? '').trim();
   }
