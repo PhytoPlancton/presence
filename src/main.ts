@@ -168,6 +168,8 @@ async function handleFinal(text: string, speechEndAt: number) {
       const latencyMs = Date.now() - speechEndAt + delayMs;
       log(`Réponse : clip ${clip}, délai ajouté ${delayMs} ms, ~${latencyMs} ms après la fin de la phrase`);
       emit({ kind: 'trigger', id, clipId: clip, delayMs, latencyMs });
+      // question : « je bug » aussi à l'image (compression à mort puis la caméra coupe)
+      if (kind === 'question') camWin?.webContents.send('camera:cmd', 'glitch');
     }
   }
   emit({ kind: 'verdict', id, intent: verdict.intent, reason: verdict.reason, ms: verdict.ms, action });

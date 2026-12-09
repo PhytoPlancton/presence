@@ -156,6 +156,7 @@ $('cam-open').onclick = () => api.openCamera();
 api.onCameraState((s) => { $('cam-state').textContent = s ? `Caméra : ${s}` : 'Fenêtre caméra fermée.'; });
 $('cam-freeze').onclick = () => api.cameraCmd('freeze');
 $('cam-resume').onclick = () => api.cameraCmd('resume');
+$('cam-glitch').onclick = () => api.cameraCmd('glitch');
 $<HTMLInputElement>('cam-drops').onchange = async (e) => { settings = await api.setSettings({ cameraDrops: (e.target as HTMLInputElement).checked }); };
 
 document.querySelectorAll<HTMLLabelElement>('.drop').forEach((drop) => {

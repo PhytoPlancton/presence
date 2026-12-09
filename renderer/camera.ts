@@ -51,13 +51,101 @@ function resume(now: number) {
   scheduleDrop(now);
 }
 
+// ---- « je bug » : qualité Teams catastrophique (compression à mort), puis coupure ----
+// Pendant GLITCH_MS l'image se dégrade : JPEG en qualité minimale (gros blocs, couleurs baveuses),
+// très basse définition, images qui saccadent, morceaux de l'image précédente qui restent collés
+// (paquets perdus). À la fin, l'image se fige sur la dernière vue pourrie : la caméra « a coupé ».
+const GLITCH_MS = 7_000;
+let glitchStart = 0;
+let glitchBusy = false;
+let nextGlitchFrameAt = 0;
+const gSmall = document.createElement('canvas');
+const gSmallCtx = gSmall.getContext('2d')!;
+const gPrev = document.createElement('canvas');
+gPrev.width = canvas.width; gPrev.height = canvas.height;
+const gPrevCtx = gPrev.getContext('2d')!;
+
+function startGlitch(now: number) {
+  if (video.readyState < 2) return;
+  if (frozenUntil) { frozenUntil = 0; void video.play(); }
+  glitchStart = now;
+  nextGlitchFrameAt = 0;
+  gPrevCtx.drawImage(canvas, 0, 0);
+  api.log('Caméra : « je bug » (compression à mort puis coupure)');
+}
+
+/** encode / décode en JPEG à la qualité donnée (le vrai rendu d'un codec à bout de débit) */
+async function crush(src: CanvasImageSource, w: number, h: number, q: number): Promise<ImageBitmap> {
+  gSmall.width = w; gSmall.height = h;
+  gSmallCtx.imageSmoothingEnabled = true;
+  gSmallCtx.drawImage(src, 0, 0, w, h);
+  let blob: Blob = await new Promise((r) => gSmall.toBlob((b) => r(b!), 'image/jpeg', q));
+  // deuxième passe : les blocs se dégradent encore (ré-encodage en cascade)
+  const bmp1 = await createImageBitmap(blob);
+  gSmallCtx.drawImage(bmp1, 0, 0);
+  bmp1.close();
+  blob = await new Promise((r) => gSmall.toBlob((b) => r(b!), 'image/jpeg', q));
+  return createImageBitmap(blob);
+}
+
+async function glitchFrame(now: number) {
+  const t = Math.min(1, (now - glitchStart) / GLITCH_MS); // 0 → 1 : de plus en plus mauvais
+  const W = canvas.width, H = canvas.height;
+  // définition : 256×144 → 96×54 ; qualité JPEG : 0.08 → 0.01
+  const w = Math.round(256 - 160 * t), h = Math.round(w * 9 / 16);
+  const q = 0.08 - 0.07 * t;
+  // source : la vidéo cadrée comme d'habitude, avec un peu de flou
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const scale = Math.max(W / vw, H / vh);
+  const sw = W / scale, sh = H / scale, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+  low.width = w; low.height = h;
+  lowCtx.filter = `blur(${(1 + 2 * t).toFixed(1)}px)`;
+  lowCtx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+  lowCtx.filter = 'none';
+  const bmp = await crush(low, w, h, q);
+  ctx.imageSmoothingEnabled = true;
+  if (Math.random() < 0.35 + 0.4 * t) {
+    // paquets perdus : seuls quelques blocs se mettent à jour, le reste garde l'image d'avant
+    const bw = W / 8, bh = H / 6;
+    ctx.drawImage(gPrev, 0, 0);
+    for (let i = 0; i < 6 + Math.random() * 14; i++) {
+      const bx = Math.floor(Math.random() * 8) * bw, by = Math.floor(Math.random() * 6) * bh;
+      const k = w / W;
+      ctx.drawImage(bmp, bx * k, by * k, bw * k, bh * k, bx, by, bw, bh);
+    }
+  } else {
+    ctx.drawImage(bmp, 0, 0, W, H);
+  }
+  bmp.close();
+  // bandes de couleurs baveuses : légère dérive vers le vert/magenta typique d'un flux cassé
+  if (Math.random() < 0.25 * t) {
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,255,80,0.12)' : 'rgba(255,0,180,0.10)';
+    const y = Math.random() * H;
+    ctx.fillRect(0, y, W, H * (0.1 + Math.random() * 0.3));
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  gPrevCtx.drawImage(canvas, 0, 0);
+  // saccades : 8 → 2 images/s, avec des micro-gels
+  const fps = 8 - 6 * t;
+  nextGlitchFrameAt = now + 1000 / fps + (Math.random() < 0.2 ? rand(300, 900) : 0);
+}
+
 let last = performance.now();
 let lastTitle = '';
 function frame(now: number) {
   const dt = Math.min(0.2, (now - last) / 1000);
   last = now;
 
-  if (frozenUntil) {
+  if (glitchStart) {
+    if (now - glitchStart >= GLITCH_MS) {
+      glitchStart = 0;
+      freeze(now); // la caméra « coupe » : figée sur la dernière image pourrie
+    } else if (!glitchBusy && now >= nextGlitchFrameAt) {
+      glitchBusy = true;
+      glitchFrame(now).catch((e) => api.log(`Caméra : bug simulé en erreur (${(e as Error).message})`)).finally(() => { glitchBusy = false; });
+    }
+  } else if (frozenUntil) {
     if (now >= frozenUntil) resume(now);
   } else {
     if (drops && now >= nextDropAt) freeze(now);
@@ -68,7 +156,7 @@ function frame(now: number) {
     draw();
   }
 
-  const title = frozenUntil ? `figée ${fmt(frozenUntil - now)}` : `flou ${blur.toFixed(0)}`;
+  const title = glitchStart ? 'je bug…' : frozenUntil ? `figée ${fmt(frozenUntil - now)}` : `flou ${blur.toFixed(0)}`;
   if (title !== lastTitle) { lastTitle = title; api.cameraState(title); }
   requestAnimationFrame(frame);
 }
@@ -114,7 +202,8 @@ async function load() {
 api.onCameraCmd((cmd) => {
   const now = performance.now();
   if (cmd === 'freeze') freeze(now);
-  else if (cmd === 'resume') resume(now);
+  else if (cmd === 'resume') { glitchStart = 0; resume(now); }
+  else if (cmd === 'glitch') startGlitch(now);
   else void load();
 });
 

@@ -57,6 +57,10 @@ Teams n'accepte qu'une vraie caméra : on passe par **OBS** (gratuit, https://ob
 
 Ne réduis pas la fenêtre caméra (OBS ne capture plus une fenêtre réduite) : laisse-la derrière les autres.
 
+**Quand on te pose une vraie question** (pas un simple appel), Présence joue ta réponse « je capte mal… »
+et la caméra fait pareil : l'image part en qualité catastrophique pendant ~7 s (gros blocs, saccades,
+morceaux figés), puis se fige comme une caméra qui a coupé, pendant ~3 min. Bouton « Simuler « je bug » » pour voir le rendu.
+
 ## Installation (Mac)
 
 1. Micro virtuel : `brew install blackhole-2ch` (ou https://existential.audio/blackhole), puis redémarre le Mac.

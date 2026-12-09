@@ -86,4 +86,4 @@ export interface PresenceApi {
   onCameraState(cb: (state: string) => void): void;
 }
 
-export type CameraCmd = 'freeze' | 'resume' | 'reload';
+export type CameraCmd = 'freeze' | 'resume' | 'reload' | 'glitch';
