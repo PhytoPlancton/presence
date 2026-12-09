@@ -29,6 +29,11 @@ Quand Vosk croit entendre le prénom, Présence attend la fin de la phrase (600 
 seulement cet extrait (~3 à 7 s, dont 3 s avant le prénom) à la transcription OpenAI, puis au classifieur.
 Vosk est volontairement trop sensible (il entend aussi « Nicole ») : c'est le cloud qui fait le tri.
 
+**Noms rares** (« Monniot ») : Vosk ne connaît que les mots de son vocabulaire. Pour un nom absent, Présence
+le remplace par des mots connus qui se prononcent pareil (« mon io », « monier »…), listés dans le journal au démarrage.
+Le vocabulaire (`models/vosk-fr-words.txt`) est extrait du modèle par `node build.mjs`.
+Avec « Nicolas Monniot » dans la liste, « Monniot ? » seul compte aussi comme un appel.
+
 - Coût : quelques extraits par heure au lieu d'une transcription continue.
 - Latence : ~2 s après la fin de la phrase pour « Nicolas ? », ~2,5 s s'il faut le classifieur.
 - Décocher « Mode éco » dans Audio repasse en transcription continue (plus rapide d'environ 1 s, plus cher).

@@ -5,8 +5,10 @@ import { createModel, type Model, type KaldiRecognizer } from 'vosk-browser';
 // ~400 mots français courants : la parole ordinaire est rattachée à eux plutôt qu'au prénom.
 // Sans eux, Vosk « entend » le prénom dans une phrase sur quatre (mesuré : 12/30 faux → 1/30).
 import filler from './filler-fr.json';
+import { phonIndex, soundAlikes } from '../src/detector';
 
 const MODEL_URL = 'presence://model/vosk-fr.tar.gz';
+const VOCAB_URL = 'presence://model/vosk-fr-words.txt';
 const RATE = 24000;
 
 /** minuscules sans accents, comme dans le lexique du modèle */
@@ -16,6 +18,11 @@ export class KeywordSpotter {
   private model?: Model;
   private rec?: KaldiRecognizer;
   private words: string[] = [];
+  /** mots du modèle (pour savoir quels noms il ne connaît pas) et index par prononciation */
+  private vocab?: Set<string>;
+  private vocabIdx?: Map<string, string[]>;
+  /** « mon io » → « monniot » : sons proches entendus à la place d'un nom inconnu du modèle */
+  private alias = new Map<string, string>();
   /** un seul déclenchement par phrase */
   private firedThisUtterance = false;
   onHit: (word: string) => void = () => {};
@@ -25,6 +32,11 @@ export class KeywordSpotter {
     if (this.model) return;
     const t0 = performance.now();
     this.model = await createModel(MODEL_URL, -1);
+    try {
+      const list = (await (await fetch(VOCAB_URL)).text()).split('\n');
+      this.vocab = new Set(list);
+      this.vocabIdx = phonIndex(list);
+    } catch (err) { this.onLog(`Détection locale : vocabulaire illisible (${(err as Error).message}), noms rares non couverts`); }
     this.onLog(`Détection locale prête (${Math.round(performance.now() - t0)} ms)`);
   }
 
@@ -35,9 +47,19 @@ export class KeywordSpotter {
     this.rec?.remove();
     this.rec = undefined;
     if (!this.words.length) return;
-    // grammaire = prénoms + mots courants + [unk] pour le reste
-    const others = (filler as string[]).filter((w) => !this.words.includes(w));
-    const rec = new this.model.KaldiRecognizer(RATE, JSON.stringify([...this.words, ...others, '[unk]']));
+    // noms inconnus du modèle : remplacés par des mots qu'il connaît et qui sonnent pareil
+    this.alias.clear();
+    const known: string[] = [];
+    for (const w of this.words) {
+      if (!this.vocab || !this.vocabIdx || this.vocab.has(w)) { known.push(w); continue; }
+      const alikes = soundAlikes(w, this.vocabIdx);
+      for (const a of alikes) this.alias.set(a, w);
+      this.onLog(`Détection locale : « ${w} » inconnu du modèle, remplacé par ${alikes.map((a) => `« ${a} »`).join(', ') || 'rien'}`);
+    }
+    // grammaire = prénoms + sons proches + mots courants + [unk] pour le reste
+    const spot = [...known, ...this.alias.keys()];
+    const others = (filler as string[]).filter((w) => !spot.includes(w));
+    const rec = new this.model.KaldiRecognizer(RATE, JSON.stringify([...spot, ...others, '[unk]']));
     rec.on('partialresult', (m: any) => this.check(String(m.result?.partial ?? '')));
     rec.on('result', (m: any) => {
       this.check(String(m.result?.text ?? ''));
@@ -57,7 +79,11 @@ export class KeywordSpotter {
 
   private check(text: string) {
     if (this.firedThisUtterance || !text) return;
-    const hit = text.split(' ').find((w) => this.words.includes(w));
+    let hit = text.split(' ').find((w) => this.words.includes(w));
+    if (!hit) {
+      const t = ` ${text} `;
+      for (const [a, w] of this.alias) if (t.includes(` ${a} `)) { hit = w; break; }
+    }
     if (!hit) return;
     this.firedThisUtterance = true;
     this.onHit(hit);
