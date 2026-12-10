@@ -33,7 +33,11 @@ export class KeywordSpotter {
     const t0 = performance.now();
     this.model = await createModel(MODEL_URL, -1);
     try {
-      const list = (await (await fetch(VOCAB_URL)).text()).split('\n');
+      const res = await fetch(VOCAB_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const list = (await res.text()).split('\n').filter(Boolean);
+      // garde-fou : sans vrai vocabulaire, on garde les noms tels quels plutôt que de les écarter
+      if (list.length < 10_000) throw new Error(`${list.length} mots seulement`);
       this.vocab = new Set(list);
       this.vocabIdx = phonIndex(list);
     } catch (err) { this.onLog(`Détection locale : vocabulaire illisible (${(err as Error).message}), noms rares non couverts`); }
