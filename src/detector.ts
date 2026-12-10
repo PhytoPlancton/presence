@@ -177,3 +177,15 @@ export function soundAlikes(word: string, idx: Map<string, string[]>, max = 8): 
   }
   return out;
 }
+
+/**
+ * Vrai si l'extrait ressemble à l'appel de la classe (sans ton nom) : « je fais l'appel »,
+ * ou des élèves qui répondent « présent(e) ». Pas « le présent de l'indicatif ».
+ */
+export function isRollCall(text: string): boolean {
+  const n = ` ${normalize(text)} `;
+  if (/ (fais|fait|faire|fasse|commence|commencer) l appel /.test(n)) return true;
+  if (/ l appel (est|commence|maintenant) /.test(n)) return true;
+  const words = n.trim().split(' ');
+  return words.some((w, i) => (w === 'present' || w === 'presente') && !['le', 'au', 'du', 'un', 'ce', 'temps', 'a', 'de'].includes(words[i - 1] ?? ''));
+}

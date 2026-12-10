@@ -93,3 +93,13 @@ Sur Windows : voir [WINDOWS.md](WINDOWS.md) (`.exe` portable, VB-Cable).
 - `renderer/audio.ts` : mixage du micro virtuel (+ capture du son système sur Windows)
 - Anti-écho : tout ce qui est entendu pendant une réponse, et 1,5 s après, est ignoré
 - `renderer/app.ts` : interface
+
+## Téléphone et synthèse du cours (0.2.6)
+
+- **Messages sur le téléphone** (iMessage / SMS via EDJ-Labs, 1 crédit par message) : quand on t'appelle, quand on te pose une question, ou quand le prof fait l'appel même sans ton nom (« je fais l'appel », « Présent ! »). L'alerte d'appel de la classe est envoyée au plus une fois toutes les 5 minutes. Dans le `.env` :
+  ```
+  EDJ_API_TOKEN=...
+  NOTIFY_TO=+336...
+  ```
+  (ou dans la carte « Téléphone & synthèse » de l'app).
+- **Synthèse du cours** : tant que c'est armé, le son est enregistré (μ-law 16 kHz, environ 1 Mo par minute, sans les silences) dans le dossier de données `cours/`. Quand tu désarmes, si au moins 5 minutes ont été enregistrées, le son est transcrit (gpt-4o-transcribe) puis résumé (`SUMMARY_MODEL`, gpt-4.1 par défaut). La synthèse, avec la transcription complète, est écrite dans `Documents/Présence/` et envoyée par message. Pour 2 h de cours, compter environ 0,50 à 1 $.

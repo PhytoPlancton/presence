@@ -9,6 +9,8 @@ import { phonIndex, soundAlikes } from '../src/detector';
 
 const MODEL_URL = 'presence://model/vosk-fr.tar.gz';
 const VOCAB_URL = 'presence://model/vosk-fr-words.txt';
+/** l'appel de la classe, même sans ton nom (« Présent ! », « je fais l'appel ») */
+const ROLL_CALL = ['present', 'presente', 'appel'];
 const RATE = 24000;
 
 /** minuscules sans accents, comme dans le lexique du modèle */
@@ -61,7 +63,7 @@ export class KeywordSpotter {
       this.onLog(`Détection locale : « ${w} » inconnu du modèle, remplacé par ${alikes.map((a) => `« ${a} »`).join(', ') || 'rien'}`);
     }
     // grammaire = prénoms + sons proches + mots courants + [unk] pour le reste
-    const spot = [...known, ...this.alias.keys()];
+    const spot = [...known, ...this.alias.keys(), ...ROLL_CALL.filter((w) => !known.includes(w))];
     const others = (filler as string[]).filter((w) => !spot.includes(w));
     const rec = new this.model.KaldiRecognizer(RATE, JSON.stringify([...spot, ...others, '[unk]']));
     rec.on('partialresult', (m: any) => this.check(String(m.result?.partial ?? '')));
@@ -83,7 +85,7 @@ export class KeywordSpotter {
 
   private check(text: string) {
     if (this.firedThisUtterance || !text) return;
-    let hit = text.split(' ').find((w) => this.words.includes(w));
+    let hit = text.split(' ').find((w) => this.words.includes(w) || ROLL_CALL.includes(w));
     if (!hit) {
       const t = ` ${text} `;
       for (const [a, w] of this.alias) if (t.includes(` ${a} `)) { hit = w; break; }

@@ -128,7 +128,7 @@ export class EcoChecker {
 }
 
 /** niveau moyen (0 à 1) d'un morceau PCM16 */
-function rms(pcm: Buffer): number {
+export function rms(pcm: Buffer): number {
   let sum = 0;
   const n = Math.floor(pcm.length / 2);
   for (let i = 0; i < n; i++) { const v = pcm.readInt16LE(i * 2) / 32768; sum += v * v; }
@@ -150,6 +150,11 @@ export function wav(pcm: Buffer): Buffer {
  * L'envoi est souvent limité par le débit montant : 225 Ko mettaient ~7 s, 75 Ko ~3 s.
  */
 export function ulawWav(pcm: Buffer): Buffer {
+  return ulawWavFromBytes(ulaw16k(pcm));
+}
+
+/** PCM16 mono 24 kHz → octets μ-law 16 kHz (sans en-tête) */
+export function ulaw16k(pcm: Buffer): Buffer {
   const OUT = 16000;
   const nIn = Math.floor(pcm.length / 2);
   const n = Math.floor((nIn * OUT) / RATE);
@@ -159,6 +164,13 @@ export function ulawWav(pcm: Buffer): Buffer {
     const a = pcm.readInt16LE(j * 2), b = j + 1 < nIn ? pcm.readInt16LE((j + 1) * 2) : a;
     data[i] = ulaw(Math.round(a + (b - a) * f));
   }
+  return data;
+}
+
+/** octets μ-law 16 kHz → fichier WAV */
+export function ulawWavFromBytes(data: Buffer): Buffer {
+  const OUT = 16000;
+  const n = data.length;
   const h = Buffer.alloc(58);
   h.write('RIFF', 0); h.writeUInt32LE(50 + n, 4); h.write('WAVE', 8);
   h.write('fmt ', 12); h.writeUInt32LE(18, 16); h.writeUInt16LE(7, 20); h.writeUInt16LE(1, 22); // 7 = μ-law

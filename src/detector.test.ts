@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findName, normalize, isNameList, isSimpleCall, pickDifferent, phon, phonIndex, soundAlikes } from './detector';
+import { findName, normalize, isNameList, isSimpleCall, pickDifferent, phon, phonIndex, soundAlikes, isRollCall } from './detector';
 
 const names = ['Nicolas', 'Nico'];
 
@@ -72,4 +72,13 @@ test('sons proches : mots connus qui se prononcent comme un nom inconnu', () => 
   assert.ok(s.includes('mon io'), s.join(','));
   assert.ok(s.includes('monnot'), s.join(','));
   assert.ok(!s.includes('table'));
+});
+
+test("appel de la classe sans ton nom", () => {
+  assert.equal(isRollCall("Bon, je fais l'appel."), true);
+  assert.equal(isRollCall('Dupont ? Présent. Durand ?'), true);
+  assert.equal(isRollCall('Martin ? Présente !'), true);
+  assert.equal(isRollCall("On va réviser le présent de l'indicatif."), false);
+  assert.equal(isRollCall('Ouvrez vos cahiers page douze.'), false);
+  assert.equal(isRollCall("Il m'a fait un appel hier soir."), false);
 });

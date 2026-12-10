@@ -1,12 +1,14 @@
 // Process principal : fenêtre, réglages, transcription, détection de l'appel.
-import { app, BrowserWindow, desktopCapturer, ipcMain, net, protocol, session, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { classify, type Verdict } from './classifier';
 import { EcoChecker } from './ecoCheck';
-import { findName, normalize, isNameList, isSimpleCall, pickDifferent } from './detector';
+import { findName, normalize, isNameList, isRollCall, isSimpleCall, pickDifferent } from './detector';
+import { CourseRecorder, removeRecording, summarizeCourse } from './course';
+import { sendMessage } from './notify';
 import { defaultSettings, type AppEvent, type CameraCmd, type ClipKind, type Settings, type VerdictAction } from './shared';
 import { MacSystemAudio, peakOf } from './systemAudio';
 import { Transcriber } from './transcriber';
@@ -49,6 +51,7 @@ const apiKey = env.OPENAI_API_KEY ?? '';
 const sttModel = env.STT_MODEL || 'gpt-4o-transcribe';
 const llmModel = env.LLM_MODEL || 'gpt-4.1-mini';
 const silenceMs = Number(env.SILENCE_MS) || 400;
+const summaryModel = env.SUMMARY_MODEL || 'gpt-4.1';
 
 const dataDir = app.getPath('userData');
 const clipsDir = join(dataDir, 'clips');
@@ -78,6 +81,23 @@ function saveSettings() { writeFileSync(settingsPath, JSON.stringify(settings, n
 
 let win: BrowserWindow | null = null;
 function emit(e: AppEvent) { win?.webContents.send('event', e); }
+
+// ---------- Messages sur le téléphone ----------
+
+function notifyTarget() {
+  const token = settings.notifyToken || env.EDJ_API_TOKEN || '';
+  const to = settings.notifyTo || env.NOTIFY_TO || '';
+  return token && to ? { token, to } : undefined;
+}
+function notify(text: string, force = false): Promise<void> {
+  const t = notifyTarget();
+  if (!t || (!force && !settings.notifyCalls)) return Promise.resolve();
+  return sendMessage(t, text)
+    .then(() => log(`Message envoyé au téléphone : ${text.slice(0, 80)}`))
+    .catch((err) => { log(`Message au téléphone en erreur : ${(err as Error).message}`); throw err; });
+}
+/** « le prof fait l'appel » : au plus un message toutes les 5 min */
+let lastRollCallAt = 0;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -130,7 +150,14 @@ async function handleFinal(text: string, speechEndAt: number) {
 
   const matched = findName(text, settings.names);
   emit({ kind: 'heard', id, text, at: Date.now(), matched });
-  if (!matched) return;
+  if (!matched) {
+    if (isRollCall(text) && Date.now() - lastRollCallAt > 5 * 60_000) {
+      lastRollCallAt = Date.now();
+      log(`Appel de la classe repéré : ${text}`);
+      void notify(`🧑‍🏫 Le prof fait l'appel : « ${text} »`).catch(() => {});
+    }
+    return;
+  }
   if (isNameList(text, settings.names)) {
     log(`(hallucination ignorée) ${text}`);
     emit({ kind: 'verdict', id, intent: 'none', reason: 'énumération de prénoms', ms: 0, action: 'ignored' });
@@ -173,6 +200,11 @@ async function handleFinal(text: string, speechEndAt: number) {
     }
   }
   emit({ kind: 'verdict', id, intent: verdict.intent, reason: verdict.reason, ms: verdict.ms, action });
+  if (verdict.intent !== 'none') {
+    const what = verdict.intent === 'call' ? '📣 On t\'appelle' : '❓ On te pose une question';
+    const done = action === 'played' ? 'Présence a répondu.' : action === 'disarmed' ? 'Pas répondu : désarmé.' : action === 'cooldown' ? 'Pas répondu : déjà répondu à l\'instant.' : 'Pas répondu.';
+    void notify(`${what} : « ${text} »\n${done}`).catch(() => {});
+  }
 }
 transcriber.onFinal = (text, speechEndAt) => { void handleFinal(text, speechEndAt); };
 
@@ -182,7 +214,39 @@ transcriber.onFinal = (text, speechEndAt) => { void handleFinal(text, speechEndA
 const eco = new EcoChecker({ apiKey, model: sttModel, log, onText: (text, endAt) => { void handleFinal(text, endAt); } });
 
 /** tout le son de la visio passe par ici (Mac : binaire natif ; Windows : la fenêtre) */
+const course = new CourseRecorder(join(dataDir, 'cours'), log);
+const coursesOut = join(app.getPath('documents'), 'Présence');
+let summarizing = false;
+
+async function runSummary(file: string) {
+  if (summarizing) return;
+  summarizing = true;
+  const progress = (state: string) => emit({ kind: 'course', state });
+  try {
+    const { path, summary } = await summarizeCourse(file, { apiKey, sttModel, llmModel: summaryModel, outDir: coursesOut, names: settings.names, log, progress });
+    removeRecording(file);
+    progress(`Synthèse prête : ${path}`);
+    void shell.openPath(path);
+    const text = `📝 Synthèse du cours\n\n${summary}`;
+    await notify(text.length > 3500 ? `${text.slice(0, 3500)}…\n(la suite est dans le fichier sur l'ordinateur)` : text).catch(() => {});
+  } catch (err) {
+    log(`Cours : synthèse en erreur : ${(err as Error).message}`);
+    progress(`Synthèse en erreur : ${(err as Error).message} (l'enregistrement est gardé, réessaie avec le bouton)`);
+  } finally {
+    summarizing = false;
+  }
+}
+ipcMain.on('course:summarize', () => {
+  course.stop();
+  const file = course.latest();
+  if (file) void runSummary(file);
+  else emit({ kind: 'course', state: 'Aucun cours enregistré.' });
+});
+
 function onAudio(pcm: Buffer) {
+  if (settings.armed && settings.recordCourse) {
+    try { course.append(pcm); } catch (err) { log(`Cours : écriture impossible (${(err as Error).message})`); }
+  }
   if (settings.eco) {
     eco.append(pcm);
     win?.webContents.send('pcm', pcm);
@@ -211,10 +275,24 @@ ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
   settings = { ...settings, ...patch };
   saveSettings();
-  if ('armed' in patch) log(patch.armed ? 'ARMÉ' : 'Désarmé');
+  if ('armed' in patch) {
+    log(patch.armed ? 'ARMÉ' : 'Désarmé');
+    if (!patch.armed) {
+      // fin du cours : synthèse si au moins 5 min de parole enregistrées
+      const rec = course.stop();
+      if (rec && rec.seconds >= 300) void runSummary(rec.file);
+      else if (rec) emit({ kind: 'course', state: `Enregistrement de ${Math.round(rec.seconds / 60)} min : trop court pour une synthèse auto (bouton pour la faire quand même).` });
+    }
+  }
+  if ('recordCourse' in patch && !patch.recordCourse) course.stop();
   if ('eco' in patch) applyMode();
   if ('cameraDrops' in patch) camWin?.webContents.send('camera:cmd', 'reload');
   return settings;
+});
+ipcMain.handle('notify:test', async () => {
+  if (!notifyTarget()) return 'Renseigne ton numéro (et le jeton, sauf s\'il est dans le .env).';
+  try { await notify('✅ Présence : les messages arrivent bien sur ce téléphone.', true); return 'ok'; }
+  catch (err) { return (err as Error).message; }
 });
 ipcMain.handle('clips:add', (_e, paths: string[], kind: ClipKind) => {
   for (const p of paths) {
@@ -351,4 +429,4 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('window-all-closed', () => { macAudio?.stop(); transcriber.close(); app.quit(); });
+app.on('window-all-closed', () => { macAudio?.stop(); transcriber.close(); course.stop(); app.quit(); });

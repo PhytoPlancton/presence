@@ -32,6 +32,14 @@ export interface Settings {
   video?: { name: string; file: string };
   /** la caméra se fige de temps en temps ~3 min, comme une connexion qui lâche */
   cameraDrops: boolean;
+  /** messages sur le téléphone (EDJ-Labs) : numéro +33… ou email iCloud */
+  notifyTo: string;
+  /** jeton EDJ-Labs (sinon EDJ_API_TOKEN dans le .env) */
+  notifyToken: string;
+  /** message quand on t'appelle, te pose une question, ou quand le prof fait l'appel */
+  notifyCalls: boolean;
+  /** enregistre le cours tant que c'est armé, synthèse quand on désarme */
+  recordCourse: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -47,6 +55,10 @@ export const defaultSettings: Settings = {
   cooldownSec: 15,
   eco: true,
   cameraDrops: true,
+  notifyTo: '',
+  notifyToken: '',
+  notifyCalls: true,
+  recordCourse: true,
 };
 
 export type AppEvent =
@@ -56,7 +68,8 @@ export type AppEvent =
   | { kind: 'capture'; native: boolean }
   | { kind: 'heard'; id: number; text: string; at: number; matched: string | null }
   | { kind: 'verdict'; id: number; intent: 'call' | 'question' | 'none'; reason: string; ms: number; action: VerdictAction }
-  | { kind: 'trigger'; id: number; clipId: string; delayMs: number; latencyMs: number };
+  | { kind: 'trigger'; id: number; clipId: string; delayMs: number; latencyMs: number }
+  | { kind: 'course'; state: string };
 
 export interface PresenceApi {
   getSettings(): Promise<Settings>;
@@ -84,6 +97,10 @@ export interface PresenceApi {
   /** la fenêtre caméra indique son état (affiché dans son titre) */
   cameraState(state: string): void;
   onCameraState(cb: (state: string) => void): void;
+  /** envoie un message de test au téléphone ; renvoie « ok » ou l'erreur */
+  notifyTest(): Promise<string>;
+  /** fait la synthèse du cours enregistré maintenant */
+  summarizeNow(): void;
 }
 
 export type CameraCmd = 'freeze' | 'resume' | 'reload' | 'glitch';

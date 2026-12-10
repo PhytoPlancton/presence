@@ -82,6 +82,19 @@
     </section>
 
     <section class="card">
+      <h2>Téléphone & synthèse</h2>
+      <p class="hint">Un iMessage / SMS (EDJ-Labs) quand on t'appelle, qu'on te pose une question, ou que le prof fait l'appel.</p>
+      <label class="field"><span>Ton numéro (+33…) ou email iCloud</span><input id="notify-to" type="text" placeholder="+33612345678" /></label>
+      <label class="field"><span>Jeton EDJ-Labs (vide s'il est dans le .env : EDJ_API_TOKEN)</span><input id="notify-token" type="password" autocomplete="off" /></label>
+      <label class="toggle"><input id="notify-calls" type="checkbox" /> M'envoyer un message (appel, question, le prof fait l'appel)</label>
+      <div class="row"><button id="notify-test" class="ghost">Envoyer un message de test</button></div>
+      <p class="hint" id="notify-state"></p>
+      <label class="toggle"><input id="record-course" type="checkbox" /> Enregistrer le cours tant que c'est armé ; synthèse (fichier + message) quand je désarme</label>
+      <div class="row"><button id="course-summarize" class="ghost">Faire la synthèse maintenant</button></div>
+      <p class="hint" id="course-state"></p>
+    </section>
+
+    <section class="card">
       <h2>Audio</h2>
       <label class="field">
         <span>Ton vrai micro</span>

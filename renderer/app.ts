@@ -157,6 +157,17 @@ api.onCameraState((s) => { $('cam-state').textContent = s ? `Caméra : ${s}` : '
 $('cam-freeze').onclick = () => api.cameraCmd('freeze');
 $('cam-resume').onclick = () => api.cameraCmd('resume');
 $('cam-glitch').onclick = () => api.cameraCmd('glitch');
+// ---------- Téléphone & synthèse ----------
+$<HTMLInputElement>('notify-to').onchange = async (e) => { settings = await api.setSettings({ notifyTo: (e.target as HTMLInputElement).value.trim() }); };
+$<HTMLInputElement>('notify-token').onchange = async (e) => { settings = await api.setSettings({ notifyToken: (e.target as HTMLInputElement).value.trim() }); };
+$<HTMLInputElement>('notify-calls').onchange = async (e) => { settings = await api.setSettings({ notifyCalls: (e.target as HTMLInputElement).checked }); };
+$<HTMLInputElement>('record-course').onchange = async (e) => { settings = await api.setSettings({ recordCourse: (e.target as HTMLInputElement).checked }); };
+$('notify-test').onclick = async () => {
+  $('notify-state').textContent = 'Envoi…';
+  const r = await api.notifyTest();
+  $('notify-state').textContent = r === 'ok' ? 'Message envoyé : regarde ton téléphone.' : `Échec : ${r}`;
+};
+$('course-summarize').onclick = () => { $('course-state').textContent = 'Synthèse en cours…'; api.summarizeNow(); };
 $<HTMLInputElement>('cam-drops').onchange = async (e) => { settings = await api.setSettings({ cameraDrops: (e.target as HTMLInputElement).checked }); };
 
 document.querySelectorAll<HTMLLabelElement>('.drop').forEach((drop) => {
@@ -315,6 +326,9 @@ api.onEvent(async (e: AppEvent) => {
       phaseHold = 0;
       setPhase('listening');
       break;
+    case 'course':
+      $('course-state').textContent = e.state;
+      break;
   }
 });
 
@@ -336,6 +350,10 @@ setInterval(() => {
   $<HTMLInputElement>('eco').checked = settings.eco;
   $<HTMLInputElement>('cam-drops').checked = settings.cameraDrops;
   renderVideo();
+  $<HTMLInputElement>('notify-to').value = settings.notifyTo;
+  $<HTMLInputElement>('notify-token').value = settings.notifyToken;
+  $<HTMLInputElement>('notify-calls').checked = settings.notifyCalls;
+  $<HTMLInputElement>('record-course').checked = settings.recordCourse;
   if (settings.eco) void startSpotter();
   renderArm();
   renderMic();
